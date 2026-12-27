@@ -2,7 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>OPERATION BATTLESTORM X — Free 3D Battle Royale &amp; Military Combat Game</title>
     <meta
       name="description"
@@ -145,6 +148,10 @@
                 <span id="hud-mp-count">1P</span>
                 <span id="hud-mp-ping">--ms</span>
               </div>
+              <button id="btn-hud-touch" class="hud-icon-btn" title="Toggle Mobile Touch Buttons">
+                <span>🎮</span>
+                <span id="touch-label">TOUCH</span>
+              </button>
               <button id="btn-hud-guide" class="hud-icon-btn guide-glow" title="How to Play &amp; Rules (F1)">
                 <span>?</span>
                 <span>GUIDE</span>
@@ -190,6 +197,57 @@
         <div id="center-banner" class="hidden">
           <div id="center-banner-title">WAVE 2</div>
           <div id="center-banner-sub">HOSTILE ARMOR REINFORCEMENTS</div>
+        </div>
+
+        <!-- Mobile Touch Controls (auto-shown on phones/tablets or via TOUCH button) -->
+        <div id="mobile-controls" class="mobile-controls">
+          <!-- Left: Movement Buttons (D-Pad) + Virtual Joystick Toggle + Sprint + Heli Altitude -->
+          <div class="mob-left">
+            <div class="mob-left-top">
+              <button id="btn-move-mode" class="mob-mini-btn" type="button" title="Switch D-Pad / Joystick">D-PAD</button>
+              <button id="btn-mob-sprint" class="mob-mini-btn" type="button" title="Sprint / Turbo">⚡ RUN</button>
+            </div>
+
+            <div id="mob-heli-alt" class="mob-heli-alt hidden">
+              <button id="btn-mob-alt-up" class="mob-alt-btn" type="button">▲ UP</button>
+              <button id="btn-mob-alt-down" class="mob-alt-btn" type="button">▼ LAND</button>
+            </div>
+
+            <div id="mobile-dpad" class="mob-dpad" role="group" aria-label="Movement controls">
+              <button class="dpad-btn dpad-up" data-dir="up" type="button" aria-label="Move forward">▲</button>
+              <button class="dpad-btn dpad-left" data-dir="left" type="button" aria-label="Move left">◀</button>
+              <button class="dpad-btn dpad-center" type="button" tabindex="-1" aria-hidden="true">●</button>
+              <button class="dpad-btn dpad-right" data-dir="right" type="button" aria-label="Move right">▶</button>
+              <button class="dpad-btn dpad-down" data-dir="down" type="button" aria-label="Move backward">▼</button>
+            </div>
+
+            <div id="mobile-joystick" class="mob-joystick hidden" aria-label="Movement joystick">
+              <div class="mob-joy-ring"></div>
+              <div id="mobile-joy-knob" class="mob-joy-knob"></div>
+            </div>
+          </div>
+
+          <!-- Right: Mobile Utility Buttons (Vehicle, Medkit, Strike, Drone, Map, Alt-Fire) -->
+          <div class="mob-right-utils">
+            <button id="btn-mob-altfire" class="mob-util-btn mob-rocket hidden" type="button" title="Rockets / Secondary Fire">
+              <span>🚀</span><small>ALT</small>
+            </button>
+            <button id="btn-mob-vehicle" class="mob-util-btn" type="button" title="Enter / Exit Vehicle (G)">
+              <span>🚗</span><small id="mob-veh-lbl">DRIVE</small>
+            </button>
+            <button id="btn-mob-medkit" class="mob-util-btn" type="button" title="Use Medkit (H)">
+              <span>✚</span><small id="mob-medkit-cnt">2</small>
+            </button>
+            <button id="btn-mob-strike" class="mob-util-btn" type="button" title="Airstrike / Zip-Line (F)">
+              <span>⚡</span><small>F</small>
+            </button>
+            <button id="btn-mob-drone" class="mob-util-btn" type="button" title="Recon Drone (O)">
+              <span>◎</span><small>DRONE</small>
+            </button>
+            <button id="btn-mob-map" class="mob-util-btn" type="button" title="Full Map (M)">
+              <span>🗺</span><small>MAP</small>
+            </button>
+          </div>
         </div>
 
         <!-- Bottom Bar (PUBG/Free Fire Dual Weapon Slots + Circular Action Buttons!) -->

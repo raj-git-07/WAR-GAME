@@ -299,6 +299,19 @@ export class GameEngine {
   private activeWeaponSlot = 1; // 1..5
   private autoShoot = false;
   private touchFire = false;
+  private mobileDirs = { up: false, down: false, left: false, right: false };
+  private mobileJoy = { x: 0, y: 0 };
+  private mobileSprint = false;
+  private mobileAltUp = false;
+  private mobileAltDown = false;
+  private mobileAltFire = false;
+  private isTouchDevice =
+    typeof window !== 'undefined' &&
+    (('ontouchstart' in window) || navigator.maxTouchPoints > 0 || window.matchMedia?.('(pointer: coarse)').matches === true);
+  private lookTouchId: number | null = null;
+  private lookTouchX = 0;
+  private lookTouchY = 0;
+  private lastTouchTime = 0;
   private graphics: GraphicsPreset = 'high';
   private weather: WeatherMode = 'clear';
   private difficulty: DifficultyLevel = 'normal';
@@ -494,6 +507,47 @@ export class GameEngine {
   }
   toggleAds() { this.adsActive = !this.adsActive; }
   setTouchFire(down: boolean) { this.touchFire = down; }
+  setMobileDir(dir: 'up' | 'down' | 'left' | 'right', down: boolean) { this.mobileDirs[dir] = down; }
+  setMobileJoystick(x: number, y: number) {
+    this.mobileJoy.x = Math.max(-1, Math.min(1, x));
+    this.mobileJoy.y = Math.max(-1, Math.min(1, y));
+  }
+  setMobileSprint(on: boolean) { this.mobileSprint = on; }
+  setMobileAlt(dir: 'up' | 'down', down: boolean) {
+    if (dir === 'up') this.mobileAltUp = down;
+    else this.mobileAltDown = down;
+  }
+  setMobileAltFire(down: boolean) { this.mobileAltFire = down; }
+  addLookDelta(dx: number, dy: number) {
+    if (this.state !== 'playing' || this.cb.isChatOpen()) return;
+    const baseSens = this.playerUnitType === 'soldier' ? 0.0052 : 0.0044;
+    const sens = this.adsActive && this.playerUnitType === 'soldier' ? baseSens * 0.48 : baseSens;
+    this.pCamYaw -= dx * sens;
+    this.pCamPitch = Math.max(-0.22, Math.min(0.68, this.pCamPitch + dy * sens * 0.72));
+  }
+  triggerAirstrikeOrZip() {
+    if (this.state !== 'playing') return;
+    if (!this.tryStartZipLine()) this.triggerAirstrike();
+  }
+  toggleDrone() {
+    if (this.state !== 'playing') return;
+    this.droneMode = !this.droneMode;
+    if (this.droneMode) this.dronePos.set(this.pX, this.pY + 26, this.pZ);
+    this.cb.onKillFeed({ text: this.droneMode ? 'RECON DRONE ONLINE' : 'RECON DRONE OFFLINE', kind: 'ally', age: 0 });
+  }
+  clearMobileInputs() {
+    this.touchFire = false;
+    this.mobileAltFire = false;
+    this.mobileAltUp = false;
+    this.mobileAltDown = false;
+    this.mobileDirs.up = false;
+    this.mobileDirs.down = false;
+    this.mobileDirs.left = false;
+    this.mobileDirs.right = false;
+    this.mobileJoy.x = 0;
+    this.mobileJoy.y = 0;
+    this.lookTouchId = null;
+  }
 
   cycleGraphicsPreset(): GraphicsPreset {
     const order: GraphicsPreset[] = ['low', 'medium', 'high', 'ultra'];
@@ -1425,6 +1479,7 @@ export class GameEngine {
     if (this.state !== 'playing') return;
     this.state = 'paused';
     this.mouseDownL = false; this.mouseDownR = false;
+    this.clearMobileInputs();
     this.releasePointerLockSafe();
     this.cb.onStateChange('paused');
   }
@@ -1440,12 +1495,14 @@ export class GameEngine {
   returnToMenu() {
     this.state = 'menu';
     this.mouseDownL = false; this.mouseDownR = false;
+    this.clearMobileInputs();
     this.releasePointerLockSafe();
     this.spawnShowcaseEntities();
     this.cb.onStateChange('menu');
   }
 
   private requestPointerLockSafe() {
+    if (this.isTouchDevice) return;
     try {
       const p = this.canvas.requestPointerLock?.() as unknown as Promise<void> | undefined;
       if (p && typeof p.catch === 'function') p.catch(() => {});
@@ -1465,6 +1522,10 @@ export class GameEngine {
     window.addEventListener('mouseup', this.onMouseUp);
     window.addEventListener('contextmenu', this.onContextMenu);
     document.addEventListener('pointerlockchange', this.onPointerLockChange);
+    this.canvas.addEventListener('touchstart', this.onTouchStart, { passive: false });
+    this.canvas.addEventListener('touchmove', this.onTouchMove, { passive: false });
+    this.canvas.addEventListener('touchend', this.onTouchEnd, { passive: false });
+    this.canvas.addEventListener('touchcancel', this.onTouchEnd, { passive: false });
   }
 
   dispose() {
@@ -1477,6 +1538,10 @@ export class GameEngine {
     window.removeEventListener('mouseup', this.onMouseUp);
     window.removeEventListener('contextmenu', this.onContextMenu);
     document.removeEventListener('pointerlockchange', this.onPointerLockChange);
+    this.canvas.removeEventListener('touchstart', this.onTouchStart);
+    this.canvas.removeEventListener('touchmove', this.onTouchMove);
+    this.canvas.removeEventListener('touchend', this.onTouchEnd);
+    this.canvas.removeEventListener('touchcancel', this.onTouchEnd);
     this.renderer.dispose();
   }
 
@@ -1545,8 +1610,48 @@ export class GameEngine {
 
   private onKeyUp = (e: KeyboardEvent) => { this.keys.delete(e.code); };
 
+  private onTouchStart = (e: TouchEvent) => {
+    if (this.state !== 'playing' || this.cb.isChatOpen()) return;
+    e.preventDefault();
+    this.audio.unlock();
+    this.lastTouchTime = performance.now();
+    if (this.lookTouchId !== null) return;
+    const t = e.changedTouches[0];
+    if (!t) return;
+    this.lookTouchId = t.identifier;
+    this.lookTouchX = t.clientX;
+    this.lookTouchY = t.clientY;
+  };
+
+  private onTouchMove = (e: TouchEvent) => {
+    if (this.state !== 'playing' || this.lookTouchId === null) return;
+    e.preventDefault();
+    this.lastTouchTime = performance.now();
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const t = e.changedTouches[i];
+      if (t.identifier === this.lookTouchId) {
+        const dx = t.clientX - this.lookTouchX;
+        const dy = t.clientY - this.lookTouchY;
+        this.lookTouchX = t.clientX;
+        this.lookTouchY = t.clientY;
+        this.addLookDelta(dx, dy);
+        break;
+      }
+    }
+  };
+
+  private onTouchEnd = (e: TouchEvent) => {
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === this.lookTouchId) {
+        this.lookTouchId = null;
+        break;
+      }
+    }
+  };
+
   private onMouseMove = (e: MouseEvent) => {
     if (this.state !== 'playing' || this.cb.isChatOpen()) return;
+    if (performance.now() - this.lastTouchTime < 400) return;
     let dx = 0, dy = 0;
     if (this.pointerLocked) { dx = e.movementX; dy = e.movementY; }
     else {
@@ -1560,7 +1665,8 @@ export class GameEngine {
 
   private onMouseDown = (e: MouseEvent) => {
     if (this.state !== 'playing' || this.cb.isChatOpen()) return;
-    if ((e.target as HTMLElement)?.closest('button') || (e.target as HTMLElement)?.closest('input')) return;
+    if (performance.now() - this.lastTouchTime < 400) return;
+    if ((e.target as HTMLElement)?.closest('button') || (e.target as HTMLElement)?.closest('input') || (e.target as HTMLElement)?.closest('#mobile-controls')) return;
     this.audio.unlock();
     if (!this.pointerLocked) this.requestPointerLockSafe();
     if (e.button === 0) this.mouseDownL = true;
@@ -1813,12 +1919,18 @@ export class GameEngine {
     this.pRecoil = Math.max(0, this.pRecoil - dt * 4.5);
 
     const typing = this.cb.isChatOpen();
-    const w = !typing && (this.keys.has('KeyW') || this.keys.has('ArrowUp'));
-    const s = !typing && (this.keys.has('KeyS') || this.keys.has('ArrowDown'));
-    const a = !typing && (this.keys.has('KeyA') || this.keys.has('ArrowLeft'));
-    const d = !typing && (this.keys.has('KeyD') || this.keys.has('ArrowRight'));
-    const shift = !typing && (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'));
+    const w = !typing && (this.keys.has('KeyW') || this.keys.has('ArrowUp') || this.mobileDirs.up);
+    const s = !typing && (this.keys.has('KeyS') || this.keys.has('ArrowDown') || this.mobileDirs.down);
+    const a = !typing && (this.keys.has('KeyA') || this.keys.has('ArrowLeft') || this.mobileDirs.left);
+    const d = !typing && (this.keys.has('KeyD') || this.keys.has('ArrowRight') || this.mobileDirs.right);
+    const joyForward = typing ? 0 : this.mobileJoy.y;
+    const joyStrafe = typing ? 0 : this.mobileJoy.x;
+    const forwardAxis = Math.max(-1, Math.min(1, (w ? 1 : 0) - (s ? 1 : 0) + joyForward));
+    const strafeAxis = Math.max(-1, Math.min(1, (d ? 1 : 0) - (a ? 1 : 0) + joyStrafe));
+    const shift = !typing && (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.mobileSprint);
     const space = !typing && this.keys.has('Space');
+    const firePressed = !typing && (this.mouseDownL || this.touchFire);
+    const altFirePressed = !typing && (this.mouseDownR || this.mobileAltFire);
 
     if (this.playerUnitType === 'tank' || this.playerUnitType === 'apc' || this.playerUnitType === 'truck' || this.playerUnitType === 'bike' || this.playerUnitType === 'sportscar' || this.playerUnitType === 'boat') {
       const movingNow = Math.hypot(this.pVx, this.pVz) > 1.2;
@@ -1831,8 +1943,8 @@ export class GameEngine {
       const fuelMult = this.pFuel > 0 ? 1.0 : 0.25;
       this.pBoosting = shift && (this.playerUnitType === 'truck' || this.playerUnitType === 'bike' || this.playerUnitType === 'sportscar' || this.playerUnitType === 'boat');
       const maxSpd = (this.playerUnitType === 'boat' ? (this.pBoosting ? 34 : 24) : this.playerUnitType === 'sportscar' ? (this.pBoosting ? 54 : 36) : this.playerUnitType === 'bike' ? (this.pBoosting ? 42 : 28) : this.playerUnitType === 'truck' ? (this.pBoosting ? 34 : 24) : this.playerUnitType === 'apc' ? 23 : 19) * fuelMult;
-      const moveInput = (w ? 1 : 0) - (s ? 1 : 0);
-      const turnInput = (a ? 1 : 0) - (d ? 1 : 0);
+      const moveInput = forwardAxis;
+      const turnInput = -strafeAxis;
       this.pYaw += turnInput * dt * (this.playerUnitType === 'sportscar' ? 2.4 : this.playerUnitType === 'bike' ? 2.55 : this.playerUnitType === 'truck' ? 2.1 : 1.7);
       const fx = -Math.sin(this.pYaw), fz = -Math.cos(this.pYaw);
       this.pVx += (fx * moveInput * maxSpd - this.pVx) * Math.min(1, dt * 6);
@@ -1868,13 +1980,13 @@ export class GameEngine {
       }
 
       if (this.playerUnitType === 'tank') {
-        if (!typing && (this.mouseDownL || space) && this.pFireCd <= 0 && !this.pReloading) {
+        if ((firePressed || space) && this.pFireCd <= 0 && !this.pReloading) {
           if (this.pAmmo > 0) this.firePlayerWeapon('tank_cannon');
           else this.startReload();
         }
-        if (!typing && (this.mouseDownR || this.keys.has('KeyE')) && this.pAltFireCd <= 0) this.firePlayerWeapon('coax_mg');
+        if ((altFirePressed || this.keys.has('KeyE')) && this.pAltFireCd <= 0) this.firePlayerWeapon('coax_mg');
       } else if (this.playerUnitType === 'apc') {
-        if (!typing && (this.mouseDownL || space) && this.pFireCd <= 0 && !this.pReloading) {
+        if ((firePressed || space) && this.pFireCd <= 0 && !this.pReloading) {
           if (this.pAmmo > 0) this.firePlayerWeapon('apc_cannon');
           else this.startReload();
         }
@@ -1885,10 +1997,10 @@ export class GameEngine {
       this.pBoosting = shift && !landed;
       if (!landed) this.audio.tickRotor(dt, this.pBoosting);
       const speedMult = this.pBoosting ? 1.75 : 1.0;
-      const forward = (w ? 1 : 0) - (s ? 1 : 0);
-      const strafe = (d ? 1 : 0) - (a ? 1 : 0);
+      const forward = forwardAxis;
+      const strafe = strafeAxis;
       // Q or C = Descend / Land smoothly! E = Take off / Climb!
-      const altInput = (!typing && this.keys.has('KeyE') ? 1 : 0) - (!typing && (this.keys.has('KeyQ') || this.keys.has('KeyC')) ? 1 : 0);
+      const altInput = (!typing && (this.keys.has('KeyE') || this.mobileAltUp) ? 1 : 0) - (!typing && (this.keys.has('KeyQ') || this.keys.has('KeyC') || this.mobileAltDown) ? 1 : 0);
       let yawDiff = this.pCamYaw - this.pYaw;
       while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
       while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
@@ -1911,21 +2023,21 @@ export class GameEngine {
       this.playerParts.root.rotation.z = THREE.MathUtils.lerp(this.playerParts.root.rotation.z, -strafe * 0.3 * tiltScale, dt * 6);
       if (this.playerParts.mainRotor) this.playerParts.mainRotor.rotation.y += dt * (landed ? 5 : this.pBoosting ? 42 : 30);
       if (this.playerParts.tailRotor) this.playerParts.tailRotor.rotation.x += dt * (landed ? 8 : 46);
-      if (!typing && this.mouseDownL && this.pAltFireCd <= 0) this.firePlayerWeapon('heli_mg');
-      if (!typing && space && this.pFireCd <= 0 && !this.pReloading) {
+      if (firePressed && this.pAltFireCd <= 0) this.firePlayerWeapon('heli_mg');
+      if ((space || this.mobileAltFire) && !typing && this.pFireCd <= 0 && !this.pReloading) {
         if (this.pAmmo > 0) this.firePlayerWeapon('heli_rocket');
         else this.startReload();
       }
     } else {
       this.pBoosting = shift;
-      const forward = (w ? 1 : 0) - (s ? 1 : 0);
-      const strafe = (d ? 1 : 0) - (a ? 1 : 0);
+      const forward = forwardAxis;
+      const strafe = strafeAxis;
       const moveSpeed = shift ? 14.8 : 9.0;
       const fx = -Math.sin(this.pCamYaw), fz = -Math.cos(this.pCamYaw);
       const rx = Math.cos(this.pCamYaw), rz = -Math.sin(this.pCamYaw);
       let mx = fx * forward + rx * strafe, mz = fz * forward + rz * strafe;
       const mlen = Math.hypot(mx, mz);
-      if (mlen > 0.01) { mx /= mlen; mz /= mlen; }
+      if (mlen > 1.0) { mx /= mlen; mz /= mlen; }
       this.pVx = mx * moveSpeed; this.pVz = mz * moveSpeed;
       [this.pX, this.pZ] = this.resolveStaticCollisions(this.pX + this.pVx * dt, this.pZ + this.pVz * dt, 1.0);
       const groundY = this.world.getHeight(this.pX, this.pZ);
@@ -2664,6 +2776,7 @@ export class GameEngine {
   private finishGame(victory: boolean, title: string, sub: string, hasNextLevel = false) {
     this.state = 'ended';
     this.mouseDownL = false; this.mouseDownR = false;
+    this.clearMobileInputs();
     this.releasePointerLockSafe();
     if (this.score > this.bestScore) {
       this.bestScore = this.score;
@@ -2871,10 +2984,10 @@ export class GameEngine {
     if (this.droneMode) {
       const fx = -Math.sin(this.pCamYaw), fz = -Math.cos(this.pCamYaw);
       const rx = Math.cos(this.pCamYaw), rz = -Math.sin(this.pCamYaw);
-      if (this.keys.has('KeyW')) { this.dronePos.x += fx * 42 * dt; this.dronePos.z += fz * 42 * dt; }
-      if (this.keys.has('KeyS')) { this.dronePos.x -= fx * 42 * dt; this.dronePos.z -= fz * 42 * dt; }
-      if (this.keys.has('KeyD')) { this.dronePos.x += rx * 42 * dt; this.dronePos.z += rz * 42 * dt; }
-      if (this.keys.has('KeyA')) { this.dronePos.x -= rx * 42 * dt; this.dronePos.z -= rz * 42 * dt; }
+      const df = (this.keys.has('KeyW') || this.mobileDirs.up ? 1 : 0) - (this.keys.has('KeyS') || this.mobileDirs.down ? 1 : 0) + this.mobileJoy.y;
+      const ds = (this.keys.has('KeyD') || this.mobileDirs.right ? 1 : 0) - (this.keys.has('KeyA') || this.mobileDirs.left ? 1 : 0) + this.mobileJoy.x;
+      this.dronePos.x += (fx * df + rx * ds) * 42 * dt;
+      this.dronePos.z += (fz * df + rz * ds) * 42 * dt;
       this.dronePos.y = Math.max(this.world.getHeight(this.dronePos.x, this.dronePos.z) + 12, 34);
       this.camera.position.lerp(this.dronePos, Math.min(1, dt * 8));
       this.camera.lookAt(this.dronePos.x + fx * 30, this.dronePos.y - 24, this.dronePos.z + fz * 30);

@@ -76,6 +76,15 @@ export interface UiHandlers {
   onThrowGrenade: () => void;
   onVolumeChange: (v: number) => void;
   onToggleVehicle: () => void;
+  onMobileDir: (dir: 'up' | 'down' | 'left' | 'right', down: boolean) => void;
+  onMobileJoystick: (x: number, y: number) => void;
+  onMobileSprint: (on: boolean) => void;
+  onMobileAlt: (dir: 'up' | 'down', down: boolean) => void;
+  onMobileAltFire: (down: boolean) => void;
+  onMobileLook: (dx: number, dy: number) => void;
+  onMedkit: () => void;
+  onStrikeOrZip: () => void;
+  onToggleDrone: () => void;
 }
 
 export class GameUI {
@@ -94,6 +103,9 @@ export class GameUI {
   private chatOpen = false;
   private fullMapOpen = false;
   private guideOpen = false;
+  private mobileUiEnabled = false;
+  private moveMode: 'dpad' | 'joy' = 'dpad';
+  private mobileSprintOn = false;
   private fullMapCanvas: HTMLCanvasElement;
   private fullMapCtx: CanvasRenderingContext2D;
 
@@ -342,10 +354,254 @@ export class GameUI {
 
     for (const id of ['btn-fire-left', 'btn-fire-right']) {
       const b = document.getElementById(id)!;
-      b.addEventListener('pointerdown', (e) => { e.stopPropagation(); this.handlers.onFireHold(true); });
-      b.addEventListener('pointerup', () => this.handlers.onFireHold(false));
-      b.addEventListener('pointerleave', () => this.handlers.onFireHold(false));
+      let firePid: number | null = null;
+      let lastX = 0;
+      let lastY = 0;
+      const endFire = (ev?: PointerEvent) => {
+        if (ev && firePid !== null && ev.pointerId !== firePid) return;
+        firePid = null;
+        b.classList.remove('active');
+        this.handlers.onFireHold(false);
+      };
+      b.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        firePid = e.pointerId;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        try { b.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+        b.classList.add('active');
+        this.handlers.onFireHold(true);
+      });
+      b.addEventListener('pointermove', (e) => {
+        if (id === 'btn-fire-right' && firePid === e.pointerId) {
+          const dx = e.clientX - lastX;
+          const dy = e.clientY - lastY;
+          lastX = e.clientX;
+          lastY = e.clientY;
+          this.handlers.onMobileLook(dx, dy);
+        }
+      });
+      b.addEventListener('pointerup', endFire);
+      b.addEventListener('pointercancel', endFire);
+      b.addEventListener('lostpointercapture', endFire);
     }
+
+    this.initMobileControls();
+  }
+
+  private initMobileControls() {
+    const saved = (() => {
+      try { return localStorage.getItem('ot_mobile_ui'); } catch { return null; }
+    })();
+    const autoTouch =
+      ('ontouchstart' in window) ||
+      navigator.maxTouchPoints > 0 ||
+      window.matchMedia?.('(pointer: coarse)').matches === true ||
+      window.innerWidth <= 960;
+    this.setMobileUiEnabled(saved !== null ? saved === '1' : autoTouch, false);
+
+    // Top-right HUD toggle button so any user can toggle mobile buttons on/off
+    document.getElementById('btn-hud-touch')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.setMobileUiEnabled(!this.mobileUiEnabled, true);
+    });
+
+    // D-Pad / Joystick mode switch
+    const moveModeBtn = document.getElementById('btn-move-mode');
+    const dpadEl = document.getElementById('mobile-dpad')!;
+    const joyEl = document.getElementById('mobile-joystick')!;
+    const joyKnob = document.getElementById('mobile-joy-knob')!;
+
+    moveModeBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.moveMode = this.moveMode === 'dpad' ? 'joy' : 'dpad';
+      moveModeBtn.textContent = this.moveMode === 'dpad' ? 'D-PAD' : 'JOY';
+      dpadEl.classList.toggle('hidden', this.moveMode !== 'dpad');
+      joyEl.classList.toggle('hidden', this.moveMode !== 'joy');
+      this.resetMobileControls();
+    });
+
+    // Sprint / Turbo toggle button
+    const sprintBtn = document.getElementById('btn-mob-sprint');
+    sprintBtn?.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      this.mobileSprintOn = !this.mobileSprintOn;
+      sprintBtn.classList.toggle('active', this.mobileSprintOn);
+      this.handlers.onMobileSprint(this.mobileSprintOn);
+    });
+
+    // D-Pad directional buttons with multi-touch & thumb sliding across directions!
+    const dirs: ('up' | 'down' | 'left' | 'right')[] = ['up', 'down', 'left', 'right'];
+    const activePointers = new Map<number, Set<'up' | 'down' | 'left' | 'right'>>();
+    const dpadButtons = dpadEl.querySelectorAll<HTMLButtonElement>('.dpad-btn[data-dir]');
+    const syncDpad = () => {
+      const pressed = new Set<'up' | 'down' | 'left' | 'right'>();
+      activePointers.forEach((s) => s.forEach((d) => pressed.add(d)));
+      dirs.forEach((d) => {
+        const isDown = pressed.has(d);
+        this.handlers.onMobileDir(d, isDown);
+        dpadEl.querySelector(`.dpad-${d}`)?.classList.toggle('pressed', isDown);
+      });
+    };
+    const dirsAtPoint = (clientX: number, clientY: number): Set<'up' | 'down' | 'left' | 'right'> => {
+      const rect = dpadEl.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const dx = clientX - cx;
+      const dy = clientY - cy;
+      const r = Math.min(rect.width, rect.height) * 0.16;
+      const set = new Set<'up' | 'down' | 'left' | 'right'>();
+      if (dy < -r) set.add('up');
+      if (dy > r) set.add('down');
+      if (dx < -r) set.add('left');
+      if (dx > r) set.add('right');
+      return set;
+    };
+    const releaseDpad = (e: PointerEvent) => {
+      activePointers.delete(e.pointerId);
+      syncDpad();
+    };
+    dpadEl.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      try { dpadEl.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      const targetDir = (e.target as HTMLElement)?.closest<HTMLButtonElement>('.dpad-btn[data-dir]')?.dataset.dir as 'up' | 'down' | 'left' | 'right' | undefined;
+      const set = targetDir ? new Set([targetDir]) : dirsAtPoint(e.clientX, e.clientY);
+      activePointers.set(e.pointerId, set);
+      syncDpad();
+    });
+    dpadEl.addEventListener('pointermove', (e) => {
+      if (!activePointers.has(e.pointerId)) return;
+      e.stopPropagation();
+      e.preventDefault();
+      activePointers.set(e.pointerId, dirsAtPoint(e.clientX, e.clientY));
+      syncDpad();
+    });
+    dpadEl.addEventListener('pointerup', releaseDpad);
+    dpadEl.addEventListener('pointercancel', releaseDpad);
+    dpadEl.addEventListener('lostpointercapture', releaseDpad);
+    // Keep button focus/click silent
+    dpadButtons.forEach((b) => b.addEventListener('click', (e) => e.preventDefault()));
+
+    // Virtual Joystick with smooth analog vector
+    let joyPid: number | null = null;
+    const updateJoy = (clientX: number, clientY: number) => {
+      const rect = joyEl.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const maxR = rect.width * 0.36;
+      let dx = clientX - cx;
+      let dy = clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxR) {
+        dx = (dx / dist) * maxR;
+        dy = (dy / dist) * maxR;
+      }
+      joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+      this.handlers.onMobileJoystick(dx / maxR, -dy / maxR);
+    };
+    const endJoy = (e?: PointerEvent) => {
+      if (e && joyPid !== null && e.pointerId !== joyPid) return;
+      joyPid = null;
+      joyKnob.style.transform = 'translate(0px, 0px)';
+      this.handlers.onMobileJoystick(0, 0);
+    };
+    joyEl.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      joyPid = e.pointerId;
+      try { joyEl.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      updateJoy(e.clientX, e.clientY);
+    });
+    joyEl.addEventListener('pointermove', (e) => {
+      if (joyPid !== e.pointerId) return;
+      e.stopPropagation();
+      e.preventDefault();
+      updateJoy(e.clientX, e.clientY);
+    });
+    joyEl.addEventListener('pointerup', endJoy);
+    joyEl.addEventListener('pointercancel', endJoy);
+    joyEl.addEventListener('lostpointercapture', endJoy);
+
+    // Hold helper for Helicopter altitude & Alt-Fire / Rockets
+    const bindHold = (id: string, cb: (down: boolean) => void) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      let pid: number | null = null;
+      const off = (e?: PointerEvent) => {
+        if (e && pid !== null && e.pointerId !== pid) return;
+        pid = null;
+        el.classList.remove('active');
+        cb(false);
+      };
+      el.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        pid = e.pointerId;
+        try { el.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+        el.classList.add('active');
+        cb(true);
+      });
+      el.addEventListener('pointerup', off);
+      el.addEventListener('pointercancel', off);
+      el.addEventListener('lostpointercapture', off);
+    };
+    bindHold('btn-mob-alt-up', (d) => this.handlers.onMobileAlt('up', d));
+    bindHold('btn-mob-alt-down', (d) => this.handlers.onMobileAlt('down', d));
+    bindHold('btn-mob-altfire', (d) => this.handlers.onMobileAltFire(d));
+
+    // Utility action tap buttons
+    document.getElementById('btn-mob-vehicle')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.handlers.onToggleVehicle();
+    });
+    document.getElementById('btn-mob-medkit')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.handlers.onMedkit();
+    });
+    document.getElementById('btn-mob-strike')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.handlers.onStrikeOrZip();
+    });
+    document.getElementById('btn-mob-drone')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.handlers.onToggleDrone();
+    });
+    document.getElementById('btn-mob-map')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.toggleFullMap();
+    });
+  }
+
+  private setMobileUiEnabled(on: boolean, persist: boolean) {
+    this.mobileUiEnabled = on;
+    document.body.classList.toggle('mobile-ui', on);
+    const btn = document.getElementById('btn-hud-touch');
+    btn?.classList.toggle('active', on);
+    const lbl = document.getElementById('touch-label');
+    if (lbl) lbl.textContent = on ? 'TOUCH: ON' : 'TOUCH';
+    if (!on) this.resetMobileControls();
+    if (persist) {
+      try { localStorage.setItem('ot_mobile_ui', on ? '1' : '0'); } catch { /* ignore */ }
+    }
+  }
+
+  private resetMobileControls() {
+    this.handlers.onMobileDir('up', false);
+    this.handlers.onMobileDir('down', false);
+    this.handlers.onMobileDir('left', false);
+    this.handlers.onMobileDir('right', false);
+    this.handlers.onMobileJoystick(0, 0);
+    this.handlers.onMobileAlt('up', false);
+    this.handlers.onMobileAlt('down', false);
+    this.handlers.onMobileAltFire(false);
+    this.handlers.onFireHold(false);
+    document.querySelectorAll('#mobile-dpad .pressed, #btn-mob-alt-up.active, #btn-mob-alt-down.active, #btn-mob-altfire.active, #btn-fire-left.active, #btn-fire-right.active')
+      .forEach((el) => el.classList.remove('pressed', 'active'));
+    const knob = document.getElementById('mobile-joy-knob');
+    if (knob) knob.style.transform = 'translate(0px, 0px)';
   }
 
   private resizeNametagCanvas() {
@@ -464,6 +720,7 @@ export class GameUI {
     if (state !== 'playing') {
       this.enterPrompt.classList.add('hidden');
       this.closeChat();
+      this.resetMobileControls();
       this.nametagCtx.clearRect(0, 0, this.nametagCanvas.width, this.nametagCanvas.height);
     }
   }
@@ -505,6 +762,20 @@ export class GameUI {
     if (fpsEl) fpsEl.textContent = String(snap.fps);
     const grenEl = document.getElementById('hud-grenades');
     if (grenEl) grenEl.textContent = String(snap.grenades);
+    const medCnt = document.getElementById('mob-medkit-cnt');
+    if (medCnt) medCnt.textContent = String(snap.medkits);
+    document.getElementById('mob-heli-alt')?.classList.toggle('hidden', snap.unitType !== 'helicopter');
+    document.getElementById('btn-mob-altfire')?.classList.toggle('hidden', snap.unitType !== 'tank' && snap.unitType !== 'helicopter');
+    const mobVehBtn = document.getElementById('btn-mob-vehicle');
+    const mobVehLbl = document.getElementById('mob-veh-lbl');
+    if (mobVehBtn && mobVehLbl) {
+      const inVeh = snap.unitType !== 'soldier';
+      const hasPrompt = !!snap.enterPrompt;
+      mobVehBtn.classList.toggle('highlight', hasPrompt);
+      mobVehLbl.textContent = inVeh ? 'EXIT' : hasPrompt ? 'ENTER' : 'DRIVE';
+    }
+    const strikeBtn = document.getElementById('btn-mob-strike');
+    if (strikeBtn) strikeBtn.classList.toggle('highlight', snap.unitType !== 'helicopter' && snap.secondaryValue >= 1);
     document.getElementById('btn-prone')!.classList.toggle('active', snap.prone);
     document.getElementById('zone-warning')!.classList.toggle('hidden', !snap.safeZone?.playerOutside);
     const aliveEl = document.getElementById('hud-alive');
