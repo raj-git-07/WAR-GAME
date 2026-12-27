@@ -23,6 +23,7 @@ import {
 import { evaluateBotAi } from './ai';
 import { SoundEngine } from './audio';
 import { EffectsManager } from './effects';
+import { getGameViewport, toGameDelta } from './viewport';
 import { CAMPAIGN_LEVELS, CampaignLevel } from './levels';
 import { getWeaponBySlot, RARITY_COLORS, WEAPON_CATALOG } from './weapons';
 import {
@@ -419,16 +420,17 @@ export class GameEngine {
       this.pXp = 0;
     }
 
+    const vp = getGameViewport();
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.setSize(vp.w, vp.h);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.18;
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.4, 1280);
+    this.camera = new THREE.PerspectiveCamera(62, vp.w / vp.h, 0.4, 1280);
 
     this.textures = createProceduralTextures();
     this.audio = new SoundEngine();
@@ -520,10 +522,11 @@ export class GameEngine {
   setMobileAltFire(down: boolean) { this.mobileAltFire = down; }
   addLookDelta(dx: number, dy: number) {
     if (this.state !== 'playing' || this.cb.isChatOpen()) return;
+    const mapped = toGameDelta(dx, dy);
     const baseSens = this.playerUnitType === 'soldier' ? 0.0052 : 0.0044;
     const sens = this.adsActive && this.playerUnitType === 'soldier' ? baseSens * 0.48 : baseSens;
-    this.pCamYaw -= dx * sens;
-    this.pCamPitch = Math.max(-0.22, Math.min(0.68, this.pCamPitch + dy * sens * 0.72));
+    this.pCamYaw -= mapped.dx * sens;
+    this.pCamPitch = Math.max(-0.22, Math.min(0.68, this.pCamPitch + mapped.dy * sens * 0.72));
   }
   triggerAirstrikeOrZip() {
     if (this.state !== 'playing') return;
@@ -555,7 +558,8 @@ export class GameEngine {
     const dpr = this.graphics === 'low' ? 0.75 : this.graphics === 'medium' ? 1.0 : this.graphics === 'high' ? 1.25 : Math.min(window.devicePixelRatio || 1, 1.8);
     this.renderer.setPixelRatio(dpr);
     this.renderer.shadowMap.enabled = this.graphics !== 'low';
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    const vp = getGameViewport();
+    this.renderer.setSize(vp.w, vp.h);
     return this.graphics;
   }
 
@@ -1546,9 +1550,10 @@ export class GameEngine {
   }
 
   private onResize = () => {
-    this.camera.aspect = window.innerWidth / window.innerHeight;
+    const vp = getGameViewport();
+    this.camera.aspect = vp.w / vp.h;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.setSize(vp.w, vp.h);
   };
   private onPointerLockChange = () => { this.pointerLocked = document.pointerLockElement === this.canvas; };
   private onContextMenu = (e: MouseEvent) => { if (this.state === 'playing') e.preventDefault(); };
@@ -3048,7 +3053,8 @@ export class GameEngine {
     const proj = (wx: number, wy: number, wz: number) => {
       const v = this.vTmp1.set(wx, wy, wz).project(this.camera);
       if (v.z < 0 || v.z > 1) return null;
-      return { sx: (v.x * 0.5 + 0.5) * window.innerWidth, sy: (-v.y * 0.5 + 0.5) * window.innerHeight };
+      const vp = getGameViewport();
+      return { sx: (v.x * 0.5 + 0.5) * vp.w, sy: (-v.y * 0.5 + 0.5) * vp.h };
     };
     this.remotePlayers.forEach((rp) => {
       const pt = proj(rp.x, rp.y + (rp.unitType === 'soldier' ? 3.5 : 4.8), rp.z);

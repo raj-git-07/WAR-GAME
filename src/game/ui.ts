@@ -10,6 +10,7 @@ import {
   PlayerUnitType,
   ScreenTag,
 } from '../types';
+import { getGameViewport, toGameDelta } from './viewport';
 import { riverCenterZ, WORLD_SIZE } from './world';
 
 const CONTROLS_BY_UNIT: Record<PlayerUnitType, string> = {
@@ -106,6 +107,7 @@ export class GameUI {
   private mobileUiEnabled = false;
   private moveMode: 'dpad' | 'joy' = 'dpad';
   private mobileSprintOn = false;
+  private requestLandscapeFn: ((enableCssFallback: boolean, showHint: boolean) => Promise<void>) | null = null;
   private fullMapCanvas: HTMLCanvasElement;
   private fullMapCtx: CanvasRenderingContext2D;
 
@@ -192,13 +194,28 @@ export class GameUI {
       this.handlers.onVolumeChange(val);
     });
 
-    // Main menu actions
+    // Main menu actions (on mobile portrait, automatically attempt horizontal fullscreen)
+    const maybeAutoHorizontal = () => {
+      if (this.mobileUiEnabled && window.innerHeight > window.innerWidth && !document.body.classList.contains('portrait-dismissed')) {
+        void this.requestLandscapeFn?.(true, false);
+      }
+    };
     document.getElementById('btn-deploy-br')!.addEventListener('click', () => {
+      maybeAutoHorizontal();
       this.handlers.onDeployBR();
     });
-    document.getElementById('btn-mode-tdm')?.addEventListener('click', () => this.handlers.onDeploySpecial('tdm'));
-    document.getElementById('btn-mode-zombie')?.addEventListener('click', () => this.handlers.onDeploySpecial('zombie'));
-    document.getElementById('btn-mode-training')?.addEventListener('click', () => this.handlers.onDeploySpecial('training'));
+    document.getElementById('btn-mode-tdm')?.addEventListener('click', () => {
+      maybeAutoHorizontal();
+      this.handlers.onDeploySpecial('tdm');
+    });
+    document.getElementById('btn-mode-zombie')?.addEventListener('click', () => {
+      maybeAutoHorizontal();
+      this.handlers.onDeploySpecial('zombie');
+    });
+    document.getElementById('btn-mode-training')?.addEventListener('click', () => {
+      maybeAutoHorizontal();
+      this.handlers.onDeploySpecial('training');
+    });
     document.getElementById('btn-menu-graphics')!.addEventListener('click', () => {
       document.getElementById('menu-graphics-label')!.textContent = `GRAPHICS: ${this.handlers.onCycleGraphics().toUpperCase()}`;
     });
@@ -213,9 +230,11 @@ export class GameUI {
     document.getElementById('btn-hud-guide')?.addEventListener('click', () => this.toggleGuide());
     document.getElementById('btn-close-guide')?.addEventListener('click', () => this.toggleGuide());
     document.getElementById('btn-deploy-campaign')!.addEventListener('click', () => {
+      maybeAutoHorizontal();
       this.handlers.onDeployCampaign(this.selectedLevel);
     });
     document.getElementById('btn-deploy')!.addEventListener('click', () => {
+      maybeAutoHorizontal();
       this.handlers.onDeploy(this.selectedMode, this.selectedMap);
     });
     document.getElementById('btn-open-mp')!.addEventListener('click', () => {
@@ -264,6 +283,7 @@ export class GameUI {
       this.handlers.onMpLeave();
     });
     document.getElementById('btn-mp-launch')!.addEventListener('click', () => {
+      maybeAutoHorizontal();
       this.mpOverlay.classList.add('hidden');
       this.handlers.onDeploy(this.selectedMode, this.selectedMap);
     });
@@ -449,8 +469,7 @@ export class GameUI {
       const rect = dpadEl.getBoundingClientRect();
       const cx = rect.left + rect.width / 2;
       const cy = rect.top + rect.height / 2;
-      const dx = clientX - cx;
-      const dy = clientY - cy;
+      const { dx, dy } = toGameDelta(clientX - cx, clientY - cy);
       const r = Math.min(rect.width, rect.height) * 0.16;
       const set = new Set<'up' | 'down' | 'left' | 'right'>();
       if (dy < -r) set.add('up');
@@ -491,9 +510,10 @@ export class GameUI {
       const rect = joyEl.getBoundingClientRect();
       const cx = rect.left + rect.width / 2;
       const cy = rect.top + rect.height / 2;
-      const maxR = rect.width * 0.36;
-      let dx = clientX - cx;
-      let dy = clientY - cy;
+      const maxR = Math.min(rect.width, rect.height) * 0.36;
+      const mapped = toGameDelta(clientX - cx, clientY - cy);
+      let dx = mapped.dx;
+      let dy = mapped.dy;
       const dist = Math.hypot(dx, dy);
       if (dist > maxR) {
         dx = (dx / dist) * maxR;
@@ -581,18 +601,28 @@ export class GameUI {
     const syncFullscreenUi = () => {
       const doc = document as Document & { webkitFullscreenElement?: Element | null };
       const isFs = !!(doc.fullscreenElement || doc.webkitFullscreenElement);
+      const isForced = document.body.classList.contains('force-landscape') && window.innerHeight > window.innerWidth;
+      const active = isFs || isForced;
       document.body.classList.toggle('is-fullscreen', isFs);
       const hudBtn = document.getElementById('btn-hud-landscape');
-      hudBtn?.classList.toggle('active', isFs);
+      hudBtn?.classList.toggle('active', active);
       const hudLbl = document.getElementById('landscape-label');
-      if (hudLbl) hudLbl.textContent = isFs ? 'EXIT' : 'FULL';
+      if (hudLbl) hudLbl.textContent = active ? 'EXIT' : 'HORIZ';
       const menuBtn = document.getElementById('btn-menu-landscape');
-      menuBtn?.classList.toggle('active', isFs);
+      menuBtn?.classList.toggle('active', active);
       const menuLbl = document.getElementById('menu-landscape-label');
-      if (menuLbl) menuLbl.textContent = isFs ? '⛶ EXIT FULL' : '⛶ LANDSCAPE';
+      if (menuLbl) menuLbl.textContent = active ? '⛶ EXIT HORIZ' : '↻ HORIZONTAL';
     };
 
-    const requestLandscapeFullscreen = async (showHint = false) => {
+    const setForceLandscape = (on: boolean) => {
+      if (document.body.classList.contains('force-landscape') === on) return;
+      document.body.classList.toggle('force-landscape', on);
+      syncFullscreenUi();
+      window.dispatchEvent(new Event('resize'));
+      setTimeout(() => window.dispatchEvent(new Event('resize')), 120);
+    };
+
+    const requestLandscapeFullscreen = async (enableCssFallback = true, showHint = false) => {
       const statusEl = document.getElementById('rotate-status');
       const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
       const doc = document as Document & { webkitFullscreenElement?: Element | null };
@@ -618,15 +648,26 @@ export class GameUI {
           locked = true;
         }
       } catch {
-        // Not all browsers allow orientation lock (e.g., desktop / iOS Safari)
+        // Browser does not allow orientation lock (e.g., iOS Safari or desktop)
+      }
+      // If still physically portrait after trying fullscreen+lock, rotate the whole game horizontally via CSS
+      if (enableCssFallback) {
+        setTimeout(() => {
+          if (window.innerHeight > window.innerWidth) {
+            setForceLandscape(true);
+            if (showHint && statusEl) statusEl.textContent = '';
+          } else {
+            setForceLandscape(false);
+          }
+        }, locked ? 260 : 80);
+      } else if (showHint && statusEl && !locked) {
+        statusEl.textContent = enteredFs
+          ? 'Fullscreen active — turn your phone sideways for horizontal view.'
+          : 'Rotate your phone sideways to play horizontally.';
       }
       syncFullscreenUi();
-      if (showHint && statusEl) {
-        if (locked) statusEl.textContent = '';
-        else if (enteredFs) statusEl.textContent = 'Fullscreen active — turn your phone sideways for landscape view.';
-        else statusEl.textContent = 'Rotate your phone sideways manually to enter landscape mode.';
-      }
     };
+    this.requestLandscapeFn = requestLandscapeFullscreen;
 
     const toggleLandscapeFullscreen = async () => {
       const doc = document as Document & {
@@ -634,18 +675,22 @@ export class GameUI {
         webkitExitFullscreen?: () => Promise<void> | void;
       };
       const isFs = !!(doc.fullscreenElement || doc.webkitFullscreenElement);
-      if (isFs) {
+      const isForced = document.body.classList.contains('force-landscape');
+      if (isFs || isForced) {
+        setForceLandscape(false);
         try {
           const ori = screen.orientation as ScreenOrientation & { unlock?: () => void };
           ori?.unlock?.();
         } catch { /* ignore */ }
-        try {
-          if (document.exitFullscreen) await document.exitFullscreen();
-          else if (doc.webkitExitFullscreen) await doc.webkitExitFullscreen();
-        } catch { /* ignore */ }
+        if (isFs) {
+          try {
+            if (document.exitFullscreen) await document.exitFullscreen();
+            else if (doc.webkitExitFullscreen) await doc.webkitExitFullscreen();
+          } catch { /* ignore */ }
+        }
         syncFullscreenUi();
       } else {
-        await requestLandscapeFullscreen(false);
+        await requestLandscapeFullscreen(true, false);
       }
     };
 
@@ -659,10 +704,11 @@ export class GameUI {
     });
     document.getElementById('btn-rotate-lock')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      void requestLandscapeFullscreen(true);
+      void requestLandscapeFullscreen(true, true);
     });
     document.getElementById('btn-rotate-dismiss')?.addEventListener('click', (e) => {
       e.stopPropagation();
+      setForceLandscape(false);
       document.body.classList.add('portrait-dismissed');
     });
 
@@ -670,11 +716,23 @@ export class GameUI {
     document.addEventListener('webkitfullscreenchange', syncFullscreenUi);
 
     const onOrientationChange = () => {
-      // Trigger delayed resize so Three.js camera & nametag canvas match new landscape dimensions
-      setTimeout(() => window.dispatchEvent(new Event('resize')), 120);
+      // Automatically drop CSS rotation if the user physically turns the phone sideways
+      setTimeout(() => {
+        if (window.innerWidth >= window.innerHeight && document.body.classList.contains('force-landscape')) {
+          document.body.classList.remove('force-landscape');
+        }
+        syncFullscreenUi();
+        window.dispatchEvent(new Event('resize'));
+      }, 120);
       setTimeout(() => window.dispatchEvent(new Event('resize')), 320);
     };
     window.addEventListener('orientationchange', onOrientationChange);
+    window.addEventListener('resize', () => {
+      if (window.innerWidth >= window.innerHeight && document.body.classList.contains('force-landscape')) {
+        document.body.classList.remove('force-landscape');
+        syncFullscreenUi();
+      }
+    });
     screen.orientation?.addEventListener?.('change', onOrientationChange);
 
     syncFullscreenUi();
@@ -710,8 +768,9 @@ export class GameUI {
   }
 
   private resizeNametagCanvas() {
-    this.nametagCanvas.width = window.innerWidth;
-    this.nametagCanvas.height = window.innerHeight;
+    const vp = getGameViewport();
+    this.nametagCanvas.width = vp.w;
+    this.nametagCanvas.height = vp.h;
   }
 
   isChatOpen(): boolean {
