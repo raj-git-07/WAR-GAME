@@ -573,6 +573,111 @@ export class GameUI {
       e.stopPropagation();
       this.toggleFullMap();
     });
+
+    this.initLandscapeControls();
+  }
+
+  private initLandscapeControls() {
+    const syncFullscreenUi = () => {
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      const isFs = !!(doc.fullscreenElement || doc.webkitFullscreenElement);
+      document.body.classList.toggle('is-fullscreen', isFs);
+      const hudBtn = document.getElementById('btn-hud-landscape');
+      hudBtn?.classList.toggle('active', isFs);
+      const hudLbl = document.getElementById('landscape-label');
+      if (hudLbl) hudLbl.textContent = isFs ? 'EXIT' : 'FULL';
+      const menuBtn = document.getElementById('btn-menu-landscape');
+      menuBtn?.classList.toggle('active', isFs);
+      const menuLbl = document.getElementById('menu-landscape-label');
+      if (menuLbl) menuLbl.textContent = isFs ? '⛶ EXIT FULL' : '⛶ LANDSCAPE';
+    };
+
+    const requestLandscapeFullscreen = async (showHint = false) => {
+      const statusEl = document.getElementById('rotate-status');
+      const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      let enteredFs = !!(doc.fullscreenElement || doc.webkitFullscreenElement);
+      try {
+        if (!enteredFs) {
+          if (el.requestFullscreen) {
+            await el.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions);
+            enteredFs = true;
+          } else if (el.webkitRequestFullscreen) {
+            await el.webkitRequestFullscreen();
+            enteredFs = true;
+          }
+        }
+      } catch {
+        // iOS Safari or blocked fullscreen gesture
+      }
+      let locked = false;
+      try {
+        const ori = screen.orientation as ScreenOrientation & { lock?: (mode: string) => Promise<void> };
+        if (ori?.lock) {
+          await ori.lock('landscape');
+          locked = true;
+        }
+      } catch {
+        // Not all browsers allow orientation lock (e.g., desktop / iOS Safari)
+      }
+      syncFullscreenUi();
+      if (showHint && statusEl) {
+        if (locked) statusEl.textContent = '';
+        else if (enteredFs) statusEl.textContent = 'Fullscreen active — turn your phone sideways for landscape view.';
+        else statusEl.textContent = 'Rotate your phone sideways manually to enter landscape mode.';
+      }
+    };
+
+    const toggleLandscapeFullscreen = async () => {
+      const doc = document as Document & {
+        webkitFullscreenElement?: Element | null;
+        webkitExitFullscreen?: () => Promise<void> | void;
+      };
+      const isFs = !!(doc.fullscreenElement || doc.webkitFullscreenElement);
+      if (isFs) {
+        try {
+          const ori = screen.orientation as ScreenOrientation & { unlock?: () => void };
+          ori?.unlock?.();
+        } catch { /* ignore */ }
+        try {
+          if (document.exitFullscreen) await document.exitFullscreen();
+          else if (doc.webkitExitFullscreen) await doc.webkitExitFullscreen();
+        } catch { /* ignore */ }
+        syncFullscreenUi();
+      } else {
+        await requestLandscapeFullscreen(false);
+      }
+    };
+
+    document.getElementById('btn-hud-landscape')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      void toggleLandscapeFullscreen();
+    });
+    document.getElementById('btn-menu-landscape')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      void toggleLandscapeFullscreen();
+    });
+    document.getElementById('btn-rotate-lock')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      void requestLandscapeFullscreen(true);
+    });
+    document.getElementById('btn-rotate-dismiss')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      document.body.classList.add('portrait-dismissed');
+    });
+
+    document.addEventListener('fullscreenchange', syncFullscreenUi);
+    document.addEventListener('webkitfullscreenchange', syncFullscreenUi);
+
+    const onOrientationChange = () => {
+      // Trigger delayed resize so Three.js camera & nametag canvas match new landscape dimensions
+      setTimeout(() => window.dispatchEvent(new Event('resize')), 120);
+      setTimeout(() => window.dispatchEvent(new Event('resize')), 320);
+    };
+    window.addEventListener('orientationchange', onOrientationChange);
+    screen.orientation?.addEventListener?.('change', onOrientationChange);
+
+    syncFullscreenUi();
   }
 
   private setMobileUiEnabled(on: boolean, persist: boolean) {

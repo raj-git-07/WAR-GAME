@@ -152,6 +152,10 @@
                 <span>🎮</span>
                 <span id="touch-label">TOUCH</span>
               </button>
+              <button id="btn-hud-landscape" class="hud-icon-btn" title="Fullscreen Landscape Mode">
+                <span id="landscape-icon">⛶</span>
+                <span id="landscape-label">FULL</span>
+              </button>
               <button id="btn-hud-guide" class="hud-icon-btn guide-glow" title="How to Play &amp; Rules (F1)">
                 <span>?</span>
                 <span>GUIDE</span>
@@ -455,6 +459,9 @@
               <button id="btn-menu-audio" class="toggle-chip">
                 <span id="menu-audio-label">AUDIO: ON</span>
               </button>
+              <button id="btn-menu-landscape" class="toggle-chip" title="Fullscreen Landscape Mode">
+                <span id="menu-landscape-label">⛶ LANDSCAPE</span>
+              </button>
               <div class="best-chip">
                 RANK: <strong id="menu-rank-title">PRIVATE</strong> (<span id="menu-xp-val">0</span> XP)
               </div>
@@ -620,6 +627,21 @@
             <button id="btn-end-next" class="btn-deploy compact hidden">NEXT LEVEL ▸</button>
             <button id="btn-end-retry" class="btn-deploy compact">REDEPLOY</button>
             <button id="btn-end-menu" class="btn-secondary">CHANGE MODE / LEVEL</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Portrait Rotate-to-Landscape Prompt (mobile only, dismissible) -->
+      <div id="rotate-overlay" role="dialog" aria-label="Rotate device to landscape">
+        <div class="rotate-card">
+          <div class="rotate-phone" aria-hidden="true">📱</div>
+          <div class="rotate-tag">LANDSCAPE GAMING MODE</div>
+          <h2 class="rotate-title">ROTATE YOUR PHONE</h2>
+          <p class="rotate-sub">Turn sideways for full widescreen view &amp; PUBG-style thumb controls.</p>
+          <div id="rotate-status" class="rotate-status"></div>
+          <div class="rotate-actions">
+            <button id="btn-rotate-lock" class="btn-deploy compact" type="button">⛶ LANDSCAPE FULLSCREEN</button>
+            <button id="btn-rotate-dismiss" class="btn-secondary" type="button">PLAY IN PORTRAIT</button>
           </div>
         </div>
       </div>
