@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>OPERATION BATTLESTORM X — Free 3D Battle Royale &amp; Military Combat Game</title>
+    <meta
+      name="description"
+      content="Play Operation Battlestorm X free in your browser — 3D Battle Royale, 5-level CID Mission Campaign, Tanks, Helicopters, Dirt Bikes, Supercars, Speedboats, Villages, Moving Train &amp; Multiplayer with Friends. No download required."
+    />
+    <meta
+      name="keywords"
+      content="free 3d browser game, battle royale web game, three.js military game, india vs pakistan fictional arcade game, tank game online, helicopter game online, multiplayer shooter browser, operation battlestorm x"
+    />
+    <meta name="robots" content="index, follow" />
+    <meta name="theme-color" content="#ff9933" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="OPERATION BATTLESTORM X — Free 3D Battle Royale Game" />
+    <meta
+      property="og:description"
+      content="Jump in free — no download! Parachute Battle Royale, CID Clue Missions, Tanks, Landable Helicopters, Supercars, Boats, Moving Train &amp; Multiplayer."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="OPERATION BATTLESTORM X — Free 3D Browser Combat" />
+    <meta
+      name="twitter:description"
+      content="Play free 3D Battle Royale, CID Missions, Tank &amp; Helicopter Warfare directly in your browser."
+    />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@500;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas"></canvas>
+      <!-- Projected 3D Friend Nametags & Health Bars -->
+      <canvas id="nametag-canvas"></canvas>
+
+      <!-- Tactical Screen FX Overlays -->
+      <div id="damage-vignette"></div>
+      <div id="boost-vignette"></div>
+      <div id="flash-overlay"></div>
+
+      <!-- Cinematic Intro Sequence Overlay (auto-advances or skip) -->
+      <div id="intro-overlay">
+        <div class="intro-bar top"></div>
+        <div class="intro-center">
+          <div class="intro-kicker">INDIA VS PAKISTAN · FICTIONAL ARCADE TACTICAL OPS</div>
+          <div class="intro-logo">OPERATION <span>BATTLESTORM X</span></div>
+          <div class="intro-sub">OPEN-WORLD BATTLE ROYALE · VEHICLES · MULTIPLAYER</div>
+        </div>
+        <button id="btn-skip-intro" class="intro-skip">SKIP INTRO ▸</button>
+        <div class="intro-bar bottom"></div>
+      </div>
+
+      <!-- Crosshair / Reticle -->
+      <div id="reticle" class="hidden">
+        <div id="damage-arc" class="hidden"></div>
+        <div class="reticle-ring"></div>
+        <div class="reticle-tick tick-n"></div>
+        <div class="reticle-tick tick-s"></div>
+        <div class="reticle-tick tick-e"></div>
+        <div class="reticle-tick tick-w"></div>
+        <div class="reticle-dot"></div>
+        <div id="hitmarker" class="hidden"></div>
+        <div id="reticle-sub">READY</div>
+      </div>
+
+      <!-- GTA-Style Enter / Exit Vehicle Prompt -->
+      <div id="enter-prompt" class="hidden"></div>
+
+      <!-- ADS / Sniper Scope Overlay -->
+      <div id="scope-overlay" class="hidden">
+        <div class="scope-ring"></div>
+        <div class="scope-cross-h"></div>
+        <div class="scope-cross-v"></div>
+      </div>
+
+      <!-- In-Game HUD (PUBG / Free Fire Tactical Layout) -->
+      <div id="hud" class="hidden">
+        <!-- Top-Center Heading Compass Bar -->
+        <div id="br-compass">
+          <div class="compass-arrow">▼</div>
+          <div id="compass-track" class="compass-track"></div>
+        </div>
+
+        <!-- Plain-English Live Next-Step Guide Pill -->
+        <div id="next-step-pill">
+          <span class="ns-dot"></span>
+          <span id="next-step-text">FOLLOW THE YELLOW BEACON</span>
+        </div>
+
+        <!-- Top Bar -->
+        <div class="hud-top">
+          <div class="hud-top-left-stack">
+            <!-- Squad List (like ref screenshot 3) -->
+            <div id="squad-panel" class="squad-panel"></div>
+
+            <div class="br-counters">
+              <div class="br-count-box"><span>KILL</span><strong id="hud-kills">0</strong></div>
+              <div class="br-count-box alive"><span>ALIVE</span><strong id="hud-alive">12</strong></div>
+              <div class="br-count-box time"><span>TIME</span><strong id="hud-time">00:00</strong></div>
+              <div class="br-count-box score"><span>SCORE</span><strong id="hud-score">0</strong></div>
+              <div class="br-count-box fps-box"><span>FPS</span><strong id="hud-fps">60</strong></div>
+            </div>
+            <div id="zone-warning" class="zone-warning hidden">⚠ OUTSIDE SAFE ZONE — MOVE IN!</div>
+
+            <div class="hud-card hud-mission compact-mission">
+              <div class="hud-label-row">
+                <span id="hud-mode-badge" class="badge-amber">CID LEVEL 01</span>
+                <span id="hud-map-badge" class="hud-mono">MONSOON</span>
+                <span id="hud-wave" class="hud-mono">WAVE 01</span>
+              </div>
+              <div id="hud-objective" class="hud-objective">Destroy Enemy Armor Units</div>
+              <div class="hud-progress-track">
+                <div id="hud-objective-bar" class="hud-progress-fill fill-amber" style="width: 0%"></div>
+              </div>
+              <div id="hud-checklist" class="hud-checklist"></div>
+            </div>
+          </div>
+
+          <div class="hud-compass-wrap">
+            <div class="heat-row">
+              <div id="hud-heat-stars" class="heat-stars" title="Tactical Heat Level">
+                <span>★</span><span>★</span><span>★</span><span>★</span><span>★</span>
+              </div>
+              <div id="hud-combo" class="combo-pill hidden">x2 COMBO</div>
+            </div>
+          </div>
+
+          <div class="hud-top-right-col">
+            <div class="hud-top-right">
+              <button id="btn-autoshoot" class="autoshoot-pill" title="Toggle Auto-Fire when aiming at enemy">
+                <span class="auto-dot"></span>
+                <span id="autoshoot-lbl">AUTO: OFF</span>
+              </button>
+              <div id="hud-mp-pill" class="mp-pill hidden" title="Multiplayer Room">
+                <i class="mp-dot"></i>
+                <span id="hud-mp-code">----</span>
+                <span id="hud-mp-count">1P</span>
+                <span id="hud-mp-ping">--ms</span>
+              </div>
+              <button id="btn-hud-guide" class="hud-icon-btn guide-glow" title="How to Play &amp; Rules (F1)">
+                <span>?</span>
+                <span>GUIDE</span>
+              </button>
+              <button id="btn-hud-daynight" class="hud-icon-btn" title="Toggle Day / Night (N)">
+                <span id="daynight-icon">☀</span>
+                <span id="daynight-label">DAY</span>
+              </button>
+              <button id="btn-hud-audio" class="hud-icon-btn" title="Mute / Unmute (M)">
+                <span id="audio-icon">🔊</span>
+              </button>
+              <button id="btn-hud-pause" class="hud-icon-btn" title="Pause (Esc)">
+                <span>⚙</span>
+              </button>
+            </div>
+            <!-- Top-Right Tactical Minimap (like ref screenshots 2 & 3!) -->
+            <div class="radar-panel top-right-radar">
+              <canvas id="minimap-canvas" width="152" height="152"></canvas>
+              <div class="radar-label">TAC-RADAR · 1.1KM</div>
+              <div class="radar-legend">
+                <span><i class="dot-ally"></i>ALLY</span>
+                <span><i class="dot-enemy"></i>OPFOR</span>
+                <span><i class="dot-intel"></i>CID</span>
+                <span><i class="dot-civ"></i>CIV</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Kill Feed / Tactical Radio -->
+        <div id="kill-feed"></div>
+        <div id="radio-banner" class="hidden">
+          <span class="radio-dot"></span>
+          <span id="radio-text">CMD: HOSTILES INBOUND</span>
+        </div>
+
+        <!-- Multiplayer Quick Chat Input -->
+        <div id="chat-box" class="hidden">
+          <input id="chat-input" type="text" maxlength="120" placeholder="Press Enter to send squad message..." />
+        </div>
+
+        <!-- Center Dynamic Toast -->
+        <div id="center-banner" class="hidden">
+          <div id="center-banner-title">WAVE 2</div>
+          <div id="center-banner-sub">HOSTILE ARMOR REINFORCEMENTS</div>
+        </div>
+
+        <!-- Bottom Bar (PUBG/Free Fire Dual Weapon Slots + Circular Action Buttons!) -->
+        <div class="hud-bottom">
+          <!-- Bottom-Left: FPS Toggle + Left Fire Circle -->
+          <div class="br-left-controls">
+            <button id="btn-fps-toggle" class="fps-pill" title="Toggle First/Third Person (B)">TPP</button>
+            <button id="btn-fire-left" class="br-circle-btn fire-sm" title="Fire (LMB)">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M12 2l3 7v11a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2V9l3-7z"/></svg>
+            </button>
+          </div>
+
+          <!-- Center: Armor + HP Bars + Dual Weapon Slots with Rifle Silhouettes! -->
+          <div class="br-center-dock">
+            <div id="survival-switcher" class="hidden">
+              <button class="unit-btn active" data-unit="tank"><kbd>1</kbd> TANK</button>
+              <button class="unit-btn" data-unit="helicopter"><kbd>2</kbd> HELI</button>
+              <button class="unit-btn" data-unit="soldier"><kbd>3</kbd> SOLDIER</button>
+            </div>
+
+            <div class="br-vitals">
+              <div class="br-vital-row">
+                <span class="br-v-icon cyan">🛡</span>
+                <div class="br-bar-track"><div id="hud-armor-bar" class="bar-fill fill-cyan" style="width: 100%"></div></div>
+                <span id="hud-armor-text" class="br-v-num">100</span>
+              </div>
+              <div class="br-vital-row">
+                <span class="br-v-icon green">✚</span>
+                <div class="br-bar-track"><div id="hud-hp-bar" class="bar-fill fill-green" style="width: 100%"></div></div>
+                <span id="hud-hp-text" class="br-v-num">140</span>
+              </div>
+            </div>
+
+            <div class="br-weapon-pills">
+              <button class="wp-pill active" data-slot="1"><kbd>1</kbd> AK-47</button>
+              <button class="wp-pill" data-slot="2"><kbd>2</kbd> SNIPER</button>
+              <button class="wp-pill" data-slot="3"><kbd>3</kbd> MP5</button>
+              <button class="wp-pill" data-slot="4"><kbd>4</kbd> SHOTGUN</button>
+              <button class="wp-pill" data-slot="5"><kbd>5</kbd> RPG-7</button>
+            </div>
+            <div class="br-weapon-slots">
+              <button id="slot-btn-1" class="br-w-slot active" title="Primary Weapon (1)">
+                <svg class="gun-svg" viewBox="0 0 88 26" fill="currentColor">
+                  <path d="M2 12h14l6-4h28l4 3h22v3H54l-3 2H41l-2 8h-5l1-8H24l-5 6h-5l3-6H2v-4z"/>
+                  <rect x="76" y="12.5" width="10" height="2" rx="1"/>
+                </svg>
+                <div class="br-w-meta">
+                  <span id="hud-w1-name">AK-47 ASSAULT</span>
+                  <strong id="hud-w1-ammo">30 / 120</strong>
+                </div>
+                <div class="w-reload-track"><div id="hud-w1-reload" class="w-reload-fill" style="width:100%"></div></div>
+              </button>
+
+              <button id="slot-btn-2" class="br-w-slot" title="Secondary Weapon (2)">
+                <svg class="gun-svg" viewBox="0 0 88 26" fill="currentColor">
+                  <path d="M4 11h16l4-3h26l2-3h10v3h24v3H54l-3 2h-8l-1 9h-4l1-9H26l-4 5h-5l2-5H4v-2z"/>
+                </svg>
+                <div class="br-w-meta">
+                  <span id="hud-w2-name">M24 SNIPER</span>
+                  <strong id="hud-w2-ammo">8 / 32</strong>
+                </div>
+              </button>
+            </div>
+            <div id="controls-strip"></div>
+          </div>
+
+          <!-- Bottom-Right: Circular Action Buttons (PUBG / Free Fire Style!) -->
+          <div class="br-right-controls">
+            <div class="hud-unit-chip">
+              <span id="hud-unit-name">COMMANDO</span>
+              <span id="hud-unit-speed" class="hud-mono">0 KM/H</span>
+              <span id="bar2-lbl" class="hud-mono" style="display:none">AIR</span>
+              <div id="hud-secondary-bar" style="display:none"></div>
+              <span id="hud-secondary-text" class="hud-mono" style="color:#ffd166">F</span>
+            </div>
+            <div class="br-btn-cluster">
+              <button id="btn-grenade" class="br-circle-btn" title="Throw Grenade (X)">💣<small id="hud-grenades">3</small></button>
+              <button id="btn-prone" class="br-circle-btn" title="Prone (Z)">▬</button>
+              <button id="btn-ads" class="br-circle-btn" title="Scope / Aim (RMB)">⌖</button>
+              <button id="btn-jump" class="br-circle-btn" title="Jump (Space)">▲</button>
+              <button id="btn-crouch" class="br-circle-btn" title="Crouch (C)">⤓</button>
+              <button id="btn-reload" class="br-circle-btn" title="Reload (R)">↻</button>
+              <button id="btn-fire-right" class="br-circle-btn fire-lg" title="Fire (LMB)">
+                <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor"><path d="M12 2l3 7v11a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2V9l3-7z"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Main Menu Overlay (over live 3D battlefield) -->
+      <div id="menu-overlay" class="overlay">
+        <div class="menu-gradient"></div>
+        <div class="menu-shell">
+          <div class="menu-brand">
+            <div class="menu-eyebrow">
+              <span class="insignia-pill">INDIA 🇮🇳</span>
+              <span>VS</span>
+              <span class="insignia-pill pak">PAKISTAN 🇵🇰</span>
+              <span class="env-pill">CID CAMPAIGN · MULTIPLAYER · GTA ROAM</span>
+            </div>
+            <h1 class="menu-title">OPERATION <span>BATTLESTORM</span></h1>
+            <div class="menu-subtitle">INDIA VS PAKISTAN · 3D BATTLE ROYALE · CID MISSIONS · MULTIPLAYER</div>
+          </div>
+
+          <!-- CID Campaign Level Selector (Complete Challenges to Unlock Next Level) -->
+          <div class="level-strip" id="level-strip">
+            <button class="level-chip active" data-level="1"><strong>LVL 01</strong><span>Shadow Gate</span></button>
+            <button class="level-chip" data-level="2"><strong>LVL 02</strong><span>Crossroads</span></button>
+            <button class="level-chip" data-level="3"><strong>LVL 03</strong><span>Black Convoy</span></button>
+            <button class="level-chip" data-level="4"><strong>LVL 04</strong><span>Midnight Ex</span></button>
+            <button class="level-chip" data-level="5"><strong>LVL 05</strong><span>Thunder Final</span></button>
+          </div>
+
+          <!-- Battlefield / Map Picker -->
+          <div class="map-strip">
+            <button class="map-chip active" data-map="monsoon">
+              <strong>MONSOON VALLEY</strong>
+              <span>Day · River & Bridges</span>
+            </button>
+            <button class="map-chip" data-map="desert">
+              <strong>IRON DESERT</strong>
+              <span>Sunset · Dunes & Highway</span>
+            </button>
+            <button class="map-chip" data-map="urban">
+              <strong>URBAN CROSSROADS</strong>
+              <span>GTA City · Streets & Towers</span>
+            </button>
+            <button class="map-chip" data-map="midnight">
+              <strong>MIDNIGHT OUTPOST</strong>
+              <span>Night Ops · Streetlamps</span>
+            </button>
+          </div>
+
+          <div class="mode-grid">
+            <button class="mode-card selected" data-mode="tank">
+              <div class="mode-num">01</div>
+              <div class="mode-icon">⛨</div>
+              <div class="mode-name">TANK BATTLE</div>
+              <div class="mode-desc">Command the Arjun-X MBT against hostile armor & fortified bunkers.</div>
+              <div class="mode-keys">WASD · LMB/Space · G Exit · F Strike</div>
+            </button>
+
+            <button class="mode-card" data-mode="helicopter">
+              <div class="mode-num">02</div>
+              <div class="mode-icon">✦</div>
+              <div class="mode-name">HELICOPTER COMBAT</div>
+              <div class="mode-desc">Pilot the Vajra-H gunship with rocket pods, autocannon & dogfights.</div>
+              <div class="mode-keys">WASD · Shift Boost · Space Rockets</div>
+            </button>
+
+            <button class="mode-card" data-mode="soldier">
+              <div class="mode-num">03</div>
+              <div class="mode-icon">⌖</div>
+              <div class="mode-name">SOLDIER COMBAT</div>
+              <div class="mode-desc">On-foot GTA-style assault! Press G near any Tank, Heli, APC or Truck to hijack!</div>
+              <div class="mode-keys">WASD · G Enter Vehicle · V Camera</div>
+            </button>
+
+            <button class="mode-card" data-mode="survival">
+              <div class="mode-num">04</div>
+              <div class="mode-icon">☠</div>
+              <div class="mode-name">SURVIVAL</div>
+              <div class="mode-desc">Endless escalating 5-star heat waves. Switch Tank, Heli & Soldier live.</div>
+              <div class="mode-keys">1/2/3 Switch · Heat Stars · Combo</div>
+            </button>
+          </div>
+
+          <div class="menu-actions">
+            <div class="deploy-row">
+              <button id="btn-deploy-campaign" class="btn-deploy">
+                <span>▶ START MISSION <em id="btn-lvl-num">1</em></span>
+                <span class="btn-arrow">▸</span>
+              </button>
+              <button id="btn-deploy-br" class="btn-br">
+                <span>🪂 BATTLE ROYALE</span>
+              </button>
+              <button id="btn-open-mp" class="btn-mp">
+                <span>MULTIPLAYER</span>
+              </button>
+              <button id="btn-open-guide" class="btn-guide">
+                <span>? HOW TO PLAY</span>
+              </button>
+            </div>
+
+            <div class="menu-step-label">EXTRA MODES &amp; QUICK SETTINGS</div>
+            <div class="menu-toggles">
+              <button id="btn-deploy" class="toggle-chip">SELECTED MODE</button>
+              <button id="btn-mode-tdm" class="toggle-chip">TDM 5V5</button>
+              <button id="btn-mode-zombie" class="toggle-chip">ZOMBIE</button>
+              <button id="btn-mode-training" class="toggle-chip">TRAINING</button>
+              <button id="btn-menu-graphics" class="toggle-chip" title="Graphics Quality Preset">
+                <span id="menu-graphics-label">GRAPHICS: HIGH</span>
+              </button>
+              <button id="btn-menu-weather" class="toggle-chip" title="Dynamic Weather">
+                <span id="menu-weather-label">WEATHER: CLEAR</span>
+              </button>
+              <button id="btn-menu-diff" class="toggle-chip" title="AI Bot Difficulty">
+                <span id="menu-diff-label">AI: NORMAL</span>
+              </button>
+              <button id="btn-menu-env" class="toggle-chip">
+                <span class="chip-dot day" id="menu-env-dot"></span>
+                <span id="menu-env-label">ENV: DAY</span>
+              </button>
+              <button id="btn-menu-audio" class="toggle-chip">
+                <span id="menu-audio-label">AUDIO: ON</span>
+              </button>
+              <div class="best-chip">
+                RANK: <strong id="menu-rank-title">PRIVATE</strong> (<span id="menu-xp-val">0</span> XP)
+              </div>
+              <div class="best-chip">
+                BEST: <strong id="menu-best-score">0</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="menu-disclaimer">
+            Fictional arcade-style tactical combat game using fictionalized military units, insignia, and terrain. Press <strong>G</strong> near any vehicle to enter/exit GTA-style!
+          </div>
+        </div>
+      </div>
+
+      <!-- Multiplayer Lobby Modal -->
+      <div id="mp-overlay" class="overlay hidden">
+        <div class="modal-card mp-modal">
+          <div class="modal-tag">LIVE WEBSOCKET MULTIPLAYER</div>
+          <h2 class="modal-title">PLAY WITH FRIENDS</h2>
+          <p class="modal-sub">Share a 4-letter room code or invite link on the same Wi-Fi / tunnel URL.</p>
+
+          <div class="mp-form">
+            <div class="mp-field">
+              <label for="mp-callsign">CALLSIGN</label>
+              <input id="mp-callsign" type="text" maxlength="16" value="VIKRAM" />
+            </div>
+            <div class="mp-field">
+              <label>TEAM</label>
+              <div class="team-toggle">
+                <button id="mp-team-ally" class="team-btn active" data-team="ally">IND-THUNDER</button>
+                <button id="mp-team-enemy" class="team-btn opfor" data-team="enemy">OPFOR-IRON</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="mp-setup-view">
+            <button id="btn-mp-create" class="btn-deploy compact">CREATE ROOM</button>
+            <div class="mp-divider">OR JOIN WITH CODE</div>
+            <div class="mp-join-row">
+              <input id="mp-code-input" type="text" maxlength="4" placeholder="ABCD" />
+              <button id="btn-mp-join" class="btn-secondary">JOIN</button>
+            </div>
+          </div>
+
+          <div id="mp-room-view" class="hidden">
+            <div class="room-code-box">
+              <div>
+                <span class="mini-label">ROOM CODE</span>
+                <strong id="mp-active-code">----</strong>
+              </div>
+              <button id="btn-mp-copy" class="hud-icon-btn">COPY LINK</button>
+            </div>
+            <div id="mp-player-list" class="mp-player-list"></div>
+            <button id="btn-mp-launch" class="btn-deploy compact">DEPLOY INTO ROOM</button>
+            <button id="btn-mp-leave" class="btn-secondary" style="margin-top:8px">LEAVE ROOM</button>
+          </div>
+
+          <div id="mp-status-msg" class="mp-status-msg"></div>
+          <button id="btn-mp-close" class="btn-secondary" style="margin-top:10px">BACK TO MENU</button>
+        </div>
+      </div>
+
+      <!-- How to Play / Rules Guide Modal (? button or F1) -->
+      <div id="guide-overlay" class="overlay hidden">
+        <div class="modal-card guide-modal">
+          <div class="modal-tag">QUICK START GUIDE · 3 SIMPLE STEPS</div>
+          <h2 class="modal-title">HOW TO PLAY</h2>
+
+          <div class="guide-grid">
+            <div class="guide-box">
+              <h3>1. YOUR GOAL</h3>
+              <ul>
+                <li><strong>Mission Mode:</strong> Complete the checklist in the top-left (Yellow Briefcases → Green Informant → Enemies) to unlock the next level.</li>
+                <li><strong>Battle Royale:</strong> Glide down with your parachute, stay inside the <strong>Blue Safe Zone</strong>, and eliminate all rivals.</li>
+                <li><strong>TDM / Zombie:</strong> Defeat enemy waves using cover and teamwork.</li>
+              </ul>
+            </div>
+
+            <div class="guide-box">
+              <h3>2. GOLDEN RULES</h3>
+              <ul>
+                <li><strong style="color:#facc15">Follow the 3D Markers:</strong> Look for glowing <strong>Yellow</strong> (Intel), <strong>Green</strong> (Rescue), and <strong>Red</strong> (Enemy) arrows on your screen.</li>
+                <li><strong style="color:#4ade80">Use Cover:</strong> Hide behind walls, houses, shops &amp; bunkers — bullets and blasts <strong>cannot hurt you</strong> behind solid cover!</li>
+                <li><strong style="color:#fca5a5">Protect Civilians:</strong> Don't shoot common people or traffic cars (penalty: -100 score).</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="guide-controls-grid">
+            <div><kbd>W A S D</kbd> Move / Drive</div>
+            <div><kbd>Mouse</kbd> Aim &amp; Look</div>
+            <div><kbd>Left Click</kbd> Shoot</div>
+            <div><kbd>Right Click</kbd> Scope Zoom</div>
+            <div><kbd>Shift</kbd> Sprint / Turbo</div>
+            <div><kbd>Space</kbd> Jump / Rockets</div>
+            <div><kbd>1–5</kbd> / <kbd>Q</kbd> Switch Guns</div>
+            <div><kbd>R</kbd> Reload</div>
+            <div><kbd>H</kbd> Use Medkit (+HP)</div>
+            <div><kbd>X</kbd> Throw Grenade</div>
+            <div><kbd>C</kbd> Crouch / <kbd>Shift+C</kbd> Slide</div>
+            <div><kbd>Z</kbd> Prone (Crawl)</div>
+            <div><kbd>G</kbd> Enter / Exit Vehicle</div>
+            <div><kbd>F</kbd> Zip-Line / Airstrike</div>
+            <div><kbd>O</kbd> Recon Drone</div>
+            <div><kbd>M</kbd> Full Map / <kbd>B</kbd> FPS</div>
+          </div>
+
+          <div class="guide-tip">
+            <strong>TIP:</strong> Drive any parked Tank, Helicopter, Dirt Bike, Sports Car, or Boat with <kbd>G</kbd>. Park under the red <strong>Fuel Station</strong> canopy to auto-refuel &amp; repair!
+          </div>
+
+          <button id="btn-close-guide" class="btn-deploy compact">GOT IT — LET'S PLAY!</button>
+        </div>
+      </div>
+
+      <!-- Fullscreen Tactical Map Overlay (M key) -->
+      <div id="fullmap-overlay" class="overlay hidden">
+        <div class="fullmap-card">
+          <div class="fullmap-head">
+            <span>TACTICAL MAP · 1.1KM × 1.1KM</span>
+            <button id="btn-close-map" class="hud-icon-btn">CLOSE (M)</button>
+          </div>
+          <canvas id="fullmap-canvas" width="460" height="460"></canvas>
+        </div>
+      </div>
+
+      <!-- Pause Overlay -->
+      <div id="pause-overlay" class="overlay hidden">
+        <div class="modal-card">
+          <div class="modal-tag">TACTICAL PAUSE</div>
+          <h2 class="modal-title">OPERATION ON HOLD</h2>
+          <div class="modal-stats">
+            <div><span>SCORE</span><strong id="pause-score">0</strong></div>
+            <div><span>KILLS</span><strong id="pause-kills">0</strong></div>
+            <div><span>WAVE</span><strong id="pause-wave">1</strong></div>
+          </div>
+          <div class="vol-row">
+            <label for="pause-volume">MASTER VOLUME</label>
+            <input id="pause-volume" type="range" min="0" max="100" value="45" />
+          </div>
+          <div class="modal-buttons">
+            <button id="btn-resume" class="btn-deploy compact">RESUME MISSION</button>
+            <button id="btn-restart" class="btn-secondary">RESTART MODE</button>
+            <button id="btn-menu" class="btn-secondary">MAIN MENU</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Victory / Game Over Overlay -->
+      <div id="end-overlay" class="overlay hidden">
+        <div class="modal-card">
+          <div id="end-tag" class="modal-tag danger">UNIT DESTROYED</div>
+          <h2 id="end-title" class="modal-title">MISSION FAILED</h2>
+          <p id="end-sub" class="modal-sub">All combat units lost. Regroup and redeploy.</p>
+          <div class="modal-stats">
+            <div><span>SCORE</span><strong id="end-score">0</strong></div>
+            <div><span>KILLS</span><strong id="end-kills">0</strong></div>
+            <div><span>WAVE</span><strong id="end-wave">1</strong></div>
+            <div><span>BEST</span><strong id="end-best">0</strong></div>
+          </div>
+          <div class="modal-buttons">
+            <button id="btn-end-next" class="btn-deploy compact hidden">NEXT LEVEL ▸</button>
+            <button id="btn-end-retry" class="btn-deploy compact">REDEPLOY</button>
+            <button id="btn-end-menu" class="btn-secondary">CHANGE MODE / LEVEL</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

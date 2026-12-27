@@ -1,0 +1,18 @@
+{
+  "name": "Operation Battlestorm X — Free 3D Battle Royale & Military Game",
+  "short_name": "Battlestorm X",
+  "description": "Free playable 3D browser Battle Royale, CID Missions, Tank & Helicopter Warfare, Open-World City & Multiplayer game.",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0d1318",
+  "theme_color": "#ff9933",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
