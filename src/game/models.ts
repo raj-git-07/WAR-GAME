@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { CivCarKind, Faction } from '../types';
+import { createDetailedSportsCarModel } from './supercar';
 import { ProceduralTextures } from './textures';
+import { createRealisticCivilianCar, createRealisticDirtBike, createRealisticPoliceVan } from './vehicles_hd';
 
 export interface ModelParts {
   root: THREE.Group;
@@ -36,8 +38,11 @@ export function createTankModel(faction: Faction, tex: ProceduralTextures): Mode
 
   const hullMat = new THREE.MeshStandardMaterial({
     map: isAlly ? tex.allyCamo : tex.enemyCamo,
-    roughness: 0.68,
-    metalness: 0.3,
+    normalMap: tex.camoNormal,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughness: 0.56,
+    metalness: 0.42,
+    envMapIntensity: 1.25,
   });
   const darkMetal = new THREE.MeshStandardMaterial({ color: 0x26292c, roughness: 0.62, metalness: 0.62 });
   const rubberMat = new THREE.MeshStandardMaterial({ color: 0x1e2022, roughness: 0.92, metalness: 0.08 });
@@ -94,14 +99,20 @@ export function createTankModel(faction: Faction, tex: ProceduralTextures): Mode
     }
   }
 
-  // Headlights
+  // Headlights (emissive for bloom!)
   for (const side of [-1, 1]) {
     const hl = new THREE.Mesh(
       new THREE.BoxGeometry(0.32, 0.2, 0.14),
-      new THREE.MeshBasicMaterial({ color: isAlly ? 0xfff3c4 : 0xffaa88 })
+      new THREE.MeshStandardMaterial({ color: 0xfffbeb, emissive: isAlly ? 0xffe9b5 : 0xffaa88, emissiveIntensity: 2.6 })
     );
     hl.position.set(side * 1.25, 1.45, -3.45);
     root.add(hl);
+    const tl = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 0.16, 0.1),
+      new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 2.0 })
+    );
+    tl.position.set(side * 1.32, 1.38, 3.12);
+    root.add(tl);
   }
 
   // Subtle ID stripe
@@ -214,14 +225,18 @@ export function createAttackHeliModel(faction: Faction, tex: ProceduralTextures)
 
   const bodyMat = new THREE.MeshStandardMaterial({
     map: isAlly ? tex.allyCamo : tex.enemyCamo,
-    roughness: 0.52,
-    metalness: 0.42,
+    normalMap: tex.camoNormal,
+    roughness: 0.44,
+    metalness: 0.56,
+    envMapIntensity: 1.35,
   });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x24282c, roughness: 0.55, metalness: 0.65 });
-  const glassMat = new THREE.MeshStandardMaterial({
-    color: isAlly ? 0x223c4e : 0x422424,
-    roughness: 0.15,
-    metalness: 0.85,
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x24282c, roughness: 0.45, metalness: 0.72 });
+  const glassMat = new THREE.MeshPhysicalMaterial({
+    color: isAlly ? 0x162e42 : 0x3b1a1a,
+    roughness: 0.08,
+    metalness: 0.25,
+    clearcoat: 1.0,
+    envMapIntensity: 1.9,
   });
 
   // Sleek fuselage
@@ -356,13 +371,22 @@ export function createAttackHeliModel(faction: Faction, tex: ProceduralTextures)
   }
   root.add(tailRotor);
 
-  // Navigation strobe beacon
+  // Navigation strobe beacon + port/starboard wingtip nav lights
   const beacon = new THREE.Mesh(
     new THREE.SphereGeometry(0.18, 6, 6),
-    new THREE.MeshBasicMaterial({ color: isAlly ? 0x38bdf8 : 0xff3b30 })
+    new THREE.MeshStandardMaterial({ color: isAlly ? 0x38bdf8 : 0xff3b30, emissive: isAlly ? 0x38bdf8 : 0xff3b30, emissiveIntensity: 3.4 })
   );
   beacon.position.set(0, 2.55, 9.0);
   root.add(beacon);
+  for (const side of [-1, 1]) {
+    const navC = side < 0 ? 0xff2b2b : 0x22ff55;
+    const nav = new THREE.Mesh(
+      new THREE.SphereGeometry(0.12, 6, 6),
+      new THREE.MeshStandardMaterial({ color: navC, emissive: navC, emissiveIntensity: 3.0 })
+    );
+    nav.position.set(side * 3.12, 0.2, -0.4);
+    root.add(nav);
+  }
 
   // Insignia
   const ins = makeInsigniaPlate(isAlly ? tex.allyInsignia : tex.enemyInsignia, 0.9);
@@ -490,20 +514,24 @@ export function createFighterJetModel(faction: Faction, tex: ProceduralTextures)
   const isAlly = faction === 'ally';
   const root = new THREE.Group();
 
-  const jetMat = new THREE.MeshStandardMaterial({
-    color: isAlly ? 0x627380 : 0x524c48,
-    roughness: 0.36,
-    metalness: 0.62,
+  const jetMat = new THREE.MeshPhysicalMaterial({
+    color: isAlly ? 0x5c6e7e : 0x4b4541,
+    roughness: 0.28,
+    metalness: 0.78,
+    clearcoat: 0.65,
+    envMapIntensity: 1.5,
   });
   const accentMat = new THREE.MeshStandardMaterial({
     color: isAlly ? 0xff9933 : 0xe04f3a,
-    roughness: 0.4,
-    metalness: 0.3,
+    roughness: 0.35,
+    metalness: 0.4,
   });
-  const glassMat = new THREE.MeshStandardMaterial({
+  const glassMat = new THREE.MeshPhysicalMaterial({
     color: 0xffc864,
-    roughness: 0.12,
-    metalness: 0.9,
+    roughness: 0.08,
+    metalness: 0.92,
+    clearcoat: 1.0,
+    envMapIntensity: 2.0,
   });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e2226, roughness: 0.5, metalness: 0.7 });
 
@@ -572,10 +600,12 @@ export function createFighterJetModel(faction: Faction, tex: ProceduralTextures)
 
     const flame = new THREE.Mesh(
       new THREE.ConeGeometry(0.42, 4.2, 8),
-      new THREE.MeshBasicMaterial({
+      new THREE.MeshStandardMaterial({
         color: isAlly ? 0x67e8f9 : 0xffaa33,
+        emissive: isAlly ? 0x38bdf8 : 0xff6b00,
+        emissiveIntensity: 3.4,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.88,
       })
     );
     flame.rotation.x = Math.PI / 2;
@@ -607,8 +637,10 @@ export function createTruckModel(faction: Faction, tex: ProceduralTextures): Mod
 
   const bodyMat = new THREE.MeshStandardMaterial({
     map: isAlly ? tex.allyCamo : tex.enemyCamo,
-    roughness: 0.78,
-    metalness: 0.18,
+    normalMap: tex.camoNormal,
+    roughness: 0.62,
+    metalness: 0.28,
+    envMapIntensity: 1.15,
   });
   const canvasMat = new THREE.MeshStandardMaterial({
     color: isAlly ? 0x686a4b : 0x5c5347,
@@ -684,8 +716,10 @@ export function createApcModel(faction: Faction, tex: ProceduralTextures): Model
 
   const hullMat = new THREE.MeshStandardMaterial({
     map: isAlly ? tex.allyCamo : tex.enemyCamo,
-    roughness: 0.68,
-    metalness: 0.28,
+    normalMap: tex.camoNormal,
+    roughness: 0.56,
+    metalness: 0.38,
+    envMapIntensity: 1.2,
   });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x202326, roughness: 0.72, metalness: 0.45 });
 
@@ -859,7 +893,7 @@ export function createSoldierModel(faction: Faction): ModelParts {
 
   const goggles = new THREE.Mesh(
     new THREE.BoxGeometry(0.26, 0.085, 0.1),
-    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.18, metalness: 0.85 })
+    new THREE.MeshPhysicalMaterial({ color: 0x1e293b, roughness: 0.08, metalness: 0.9, clearcoat: 1.0, envMapIntensity: 1.9 })
   );
   goggles.position.set(0, 0.56, -0.155);
   torso.add(goggles);
@@ -956,6 +990,13 @@ export function createSoldierModel(faction: Faction): ModelParts {
   root.add(leftLeg, rightLeg);
 
   root.scale.setScalar(1.36);
+  const sh = new THREE.Mesh(
+    new THREE.CircleGeometry(0.45, 16),
+    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })
+  );
+  sh.rotation.x = -Math.PI / 2;
+  sh.position.y = 0.025;
+  root.add(sh);
   return { root, torso, leftArm, rightArm, leftLeg, rightLeg, muzzlePoint };
 }
 
@@ -963,81 +1004,10 @@ export function createSoldierModel(faction: Faction): ModelParts {
 const CAR_COLORS = [0xd93829, 0x2563eb, 0xe5e7eb, 0x16a34a, 0x64748b, 0xf97316, 0x0ea5e9];
 
 export function createCivilianCarModel(kind: CivCarKind, seed = 0): ModelParts {
-  const root = new THREE.Group();
-  const bodyColor = kind === 'taxi' ? 0xfacc15 : kind === 'van' ? 0xf1f5f9 : kind === 'bus' ? 0x1d4ed8 : CAR_COLORS[seed % CAR_COLORS.length];
-  const bodyMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.34, metalness: 0.42 });
-  const glassMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.14, metalness: 0.85 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x181a1c, roughness: 0.85 });
-  const lightMat = new THREE.MeshBasicMaterial({ color: 0xfff3c4 });
-  const tailMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
-
-  const wheels: THREE.Object3D[] = [];
-  const wGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.32, 10);
-  wGeo.rotateZ(Math.PI / 2);
-
-  if (kind === 'bus') {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(2.7, 2.7, 8.8), bodyMat);
-    body.position.y = 1.9; body.castShadow = true; body.receiveShadow = true;
-    root.add(body);
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.74, 0.36, 8.84), new THREE.MeshStandardMaterial({ color: 0xfacc15 }));
-    stripe.position.y = 1.5;
-    root.add(stripe);
-    const win = new THREE.Mesh(new THREE.BoxGeometry(2.76, 0.9, 7.6), glassMat);
-    win.position.y = 2.45;
-    root.add(win);
-    for (const s of [-1, 1]) {
-      for (const z of [-2.8, 2.8]) {
-        const w = new THREE.Mesh(wGeo, darkMat); w.position.set(s * 1.32, 0.45, z); w.scale.setScalar(1.2);
-        root.add(w); wheels.push(w);
-      }
-      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.1), lightMat); hl.position.set(s * 0.9, 1.0, -4.42); root.add(hl);
-      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.1), tailMat); tl.position.set(s * 0.9, 1.1, 4.42); root.add(tl);
-    }
-  } else if (kind === 'van') {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.05, 5.2), bodyMat);
-    body.position.y = 1.48; body.castShadow = true; body.receiveShadow = true;
-    root.add(body);
-    const win = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.72, 1.3), glassMat);
-    win.position.set(0, 1.9, -2.0);
-    root.add(win);
-    for (const s of [-1, 1]) {
-      for (const z of [-1.6, 1.65]) {
-        const w = new THREE.Mesh(wGeo, darkMat); w.position.set(s * 1.08, 0.42, z);
-        root.add(w); wheels.push(w);
-      }
-      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.2, 0.1), lightMat); hl.position.set(s * 0.78, 0.95, -2.62); root.add(hl);
-      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.2, 0.1), tailMat); tl.position.set(s * 0.78, 1.05, 2.62); root.add(tl);
-    }
-  } else {
-    // Sedan / Yellow-Top Taxi
-    const lower = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.85, 4.4), bodyMat);
-    lower.position.y = 0.82; lower.castShadow = true; lower.receiveShadow = true;
-    root.add(lower);
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.72, 2.25), bodyMat);
-    cabin.position.set(0, 1.54, 0.15); cabin.castShadow = true;
-    root.add(cabin);
-    const glass = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.56, 2.0), glassMat);
-    glass.position.set(0, 1.52, 0.15);
-    root.add(glass);
-    if (kind === 'taxi') {
-      const sign = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.24, 0.34), new THREE.MeshBasicMaterial({ color: 0xfff59d }));
-      sign.position.set(0, 2.02, 0.1);
-      root.add(sign);
-    }
-    for (const s of [-1, 1]) {
-      for (const z of [-1.32, 1.32]) {
-        const w = new THREE.Mesh(wGeo, darkMat); w.position.set(s * 1.02, 0.42, z);
-        root.add(w); wheels.push(w);
-      }
-      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.1), lightMat); hl.position.set(s * 0.72, 0.85, -2.22); root.add(hl);
-      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.1), tailMat); tl.position.set(s * 0.72, 0.85, 2.22); root.add(tl);
-    }
-  }
-
-  return { root, wheels };
+  return createRealisticCivilianCar(kind, seed);
 }
 
-// 10. Common Person / Pedestrian (everyday colorful clothing)
+// 10. Realistic Pedestrian / NPC with Ground Contact Shadow
 const SHIRT_COLORS = [0xe11d48, 0x2563eb, 0xf59e0b, 0x10b981, 0xf8fafc, 0x7c3aed, 0x06b6d4, 0xf97316];
 const PANTS_COLORS = [0x1e293b, 0x334155, 0x475569, 0x3f3f46, 0x1e3a8a];
 
@@ -1107,6 +1077,13 @@ export function createPedestrianModel(seed = 0): ModelParts {
   root.add(leftLeg, rightLeg);
 
   root.scale.setScalar(1.26);
+  const sh = new THREE.Mesh(
+    new THREE.CircleGeometry(0.42, 14),
+    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })
+  );
+  sh.rotation.x = -Math.PI / 2;
+  sh.position.y = 0.025;
+  root.add(sh);
   return { root, torso, leftArm, rightArm, leftLeg, rightLeg };
 }
 
@@ -1161,61 +1138,9 @@ export function createInformantModel(): THREE.Group {
   return g;
 }
 
-// 13. Military Dirt Bike / Trail Motorcycle (inspired by off-road combat bike!)
+// 13. Realistic Military Dirt Bike / Trail Motorcycle
 export function createDirtBikeModel(faction: Faction): ModelParts {
-  const isAlly = faction === 'ally';
-  const root = new THREE.Group();
-  const frameMat = new THREE.MeshStandardMaterial({ color: isAlly ? 0x3b4827 : 0x4b4239, roughness: 0.55, metalness: 0.45 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: 0.85, metalness: 0.3 });
-  const chromeMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.28, metalness: 0.85 });
-
-  // Knobby Front & Rear Wheels
-  const wheels: THREE.Object3D[] = [];
-  const wheelGeo = new THREE.TorusGeometry(0.46, 0.14, 8, 16);
-  wheelGeo.rotateY(Math.PI / 2);
-  const fWheel = new THREE.Mesh(wheelGeo, darkMat);
-  fWheel.position.set(0, 0.52, -1.18); fWheel.castShadow = true; root.add(fWheel); wheels.push(fWheel);
-  const rWheel = new THREE.Mesh(wheelGeo, darkMat);
-  rWheel.position.set(0, 0.52, 1.12); rWheel.castShadow = true; root.add(rWheel); wheels.push(rWheel);
-
-  // Chassis + Engine block
-  const engine = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.58, 0.92), darkMat);
-  engine.position.set(0, 0.72, 0.05); engine.castShadow = true; root.add(engine);
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.34, 1.65), frameMat);
-  body.position.set(0, 1.12, 0.08); body.castShadow = true; root.add(body);
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.14, 0.95), darkMat);
-  seat.position.set(0, 1.32, 0.38); root.add(seat);
-
-  // Front Forks + Handlebars + Headlight
-  for (const s of [-0.14, 0.14]) {
-    const fork = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, 1.15, 6), chromeMat);
-    fork.position.set(s, 1.05, -0.94); fork.rotation.x = 0.36; root.add(fork);
-  }
-  const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.1, 6), darkMat);
-  bar.rotation.z = Math.PI / 2; bar.position.set(0, 1.56, -0.68); root.add(bar);
-  const hl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.2, 0.12), new THREE.MeshBasicMaterial({ color: 0xfff3c4 }));
-  hl.position.set(0, 1.34, -0.98); root.add(hl);
-  const tl = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.1), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
-  tl.position.set(0, 1.18, 1.12); root.add(tl);
-
-  // Exhaust pipe
-  const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 1.25, 8), chromeMat);
-  pipe.rotation.x = Math.PI / 2 - 0.18; pipe.position.set(0.28, 0.88, 0.68); root.add(pipe);
-
-  // Stylized Rider with backpack seated on bike (like screenshot 2!)
-  const rider = createSoldierModel(faction);
-  rider.root.scale.setScalar(1.08);
-  rider.root.position.set(0, 0.62, 0.25);
-  if (rider.leftLeg) rider.leftLeg.rotation.x = 0.9;
-  if (rider.rightLeg) rider.rightLeg.rotation.x = 0.9;
-  if (rider.leftArm) rider.leftArm.rotation.x = 1.1;
-  if (rider.rightArm) rider.rightArm.rotation.x = 1.1;
-  root.add(rider.root);
-
-  const headLight = new THREE.PointLight(0xffe9b5, 0, 22);
-  headLight.position.set(0, 1.4, -2.0); root.add(headLight);
-
-  return { root, wheels, headLight };
+  return createRealisticDirtBike(faction, createSoldierModel(faction));
 }
 
 // 14. Military Transport Cargo Plane (flies slowly overhead dropping red-smoke airdrops!)
@@ -1321,47 +1246,9 @@ export function createTrainModel(): { root: THREE.Group; smokePoint: THREE.Objec
   return { root, smokePoint };
 }
 
-// 17. Police Patrol Van (white & navy with flashing red/blue siren bar!)
+// 17. Realistic Police Patrol SUV with Flashing Emissive Siren Bar
 export function createPoliceVanModel(): ModelParts & { sirenRed: THREE.MeshBasicMaterial; sirenBlue: THREE.MeshBasicMaterial } {
-  const root = new THREE.Group();
-  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35, metalness: 0.3 });
-  const navyMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.42, metalness: 0.35 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x181a1c, roughness: 0.85 });
-  const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.14, metalness: 0.85 });
-
-  const body = new THREE.Mesh(new THREE.BoxGeometry(2.25, 1.95, 5.1), whiteMat);
-  body.position.y = 1.48; body.castShadow = true; body.receiveShadow = true; root.add(body);
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.29, 0.45, 5.14), navyMat);
-  stripe.position.y = 1.15; root.add(stripe);
-  const windshield = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.72, 1.25), glassMat);
-  windshield.position.set(0, 1.9, -2.02); root.add(windshield);
-  const bullbar = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.65, 0.25), darkMat);
-  bullbar.position.set(0, 0.88, -2.65); root.add(bullbar);
-
-  // Flashing Red / Blue Roof Siren Bar
-  const barBase = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.14, 0.42), darkMat);
-  barBase.position.set(0, 2.52, -0.6); root.add(barBase);
-  const sirenRed = new THREE.MeshBasicMaterial({ color: 0xff2222 });
-  const sirenBlue = new THREE.MeshBasicMaterial({ color: 0x2288ff });
-  const redL = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.22, 0.38), sirenRed);
-  redL.position.set(-0.4, 2.66, -0.6); root.add(redL);
-  const blueR = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.22, 0.38), sirenBlue);
-  blueR.position.set(0.4, 2.66, -0.6); root.add(blueR);
-
-  // Wheels
-  const wheels: THREE.Object3D[] = [];
-  const wGeo = new THREE.CylinderGeometry(0.44, 0.44, 0.32, 10);
-  wGeo.rotateZ(Math.PI / 2);
-  for (const s of [-1, 1]) {
-    for (const z of [-1.55, 1.65]) {
-      const w = new THREE.Mesh(wGeo, darkMat);
-      w.position.set(s * 1.1, 0.44, z); root.add(w); wheels.push(w);
-    }
-    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.2, 0.1), new THREE.MeshBasicMaterial({ color: 0xfff3c4 }));
-    hl.position.set(s * 0.78, 0.96, -2.58); root.add(hl);
-  }
-
-  return { root, wheels, sirenRed, sirenBlue };
+  return createRealisticPoliceVan();
 }
 
 // 18. Shopper carrying colorful market bags!
@@ -1401,51 +1288,9 @@ export function createParachuteModel(): THREE.Group {
   return g;
 }
 
-// 20. Sleek Wide-Body Sports Car (inspired by reference bottom-left neon supercar!)
+// 20. AAA Sculpted Aerodynamic Mid-Engine Sports Car (curved body, interior, brakes, LED lights)
 export function createSportsCarModel(faction: Faction): ModelParts {
-  const isAlly = faction === 'ally';
-  const root = new THREE.Group();
-  const bodyMat = new THREE.MeshStandardMaterial({
-    color: isAlly ? 0x111827 : 0x991b1b,
-    roughness: 0.2,
-    metalness: 0.85,
-  });
-  const accentMat = new THREE.MeshBasicMaterial({ color: isAlly ? 0x38bdf8 : 0xfacc15 });
-  const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.1, metalness: 0.92 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.82 });
-
-  // Low aerodynamic chassis
-  const base = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.62, 5.2), bodyMat);
-  base.position.y = 0.58; base.castShadow = true; base.receiveShadow = true; root.add(base);
-  // Cabin wedge
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.56, 2.3), glassMat);
-  cabin.position.set(0, 1.05, 0.15); root.add(cabin);
-  // Wide Rear Wing Spoiler
-  const wing = new THREE.Mesh(new THREE.BoxGeometry(2.32, 0.1, 0.55), bodyMat);
-  wing.position.set(0, 1.28, 2.35); root.add(wing);
-  for (const s of [-0.75, 0.75]) {
-    const strut = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.42, 0.35), darkMat);
-    strut.position.set(s, 1.02, 2.3); root.add(strut);
-  }
-  // Glowing Neon LED Taillight Bar + Headlights + Underglow Strip
-  const tailBar = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.14, 0.1), new THREE.MeshBasicMaterial({ color: 0xff2222 }));
-  tailBar.position.set(0, 0.68, 2.62); root.add(tailBar);
-  for (const s of [-0.85, 0.85]) {
-    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.14, 0.1), new THREE.MeshBasicMaterial({ color: 0xe0f2fe }));
-    hl.position.set(s, 0.62, -2.62); root.add(hl);
-    const glow = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 3.8), accentMat);
-    glow.position.set(s * 1.38, 0.28, 0); root.add(glow);
-  }
-  // 4 Sport Wheels
-  const wheels: THREE.Object3D[] = [];
-  const wGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.36, 12);
-  wGeo.rotateZ(Math.PI / 2);
-  for (const s of [-1, 1]) {
-    for (const z of [-1.62, 1.62]) {
-      const w = new THREE.Mesh(wGeo, darkMat); w.position.set(s * 1.18, 0.42, z); root.add(w); wheels.push(w);
-    }
-  }
-  return { root, wheels };
+  return createDetailedSportsCarModel(faction);
 }
 
 // 21. Military River Patrol Speedboat (drivable in the central river!)

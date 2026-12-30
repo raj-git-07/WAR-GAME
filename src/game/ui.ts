@@ -20,7 +20,7 @@ const CONTROLS_BY_UNIT: Record<PlayerUnitType, string> = {
   apc: '<b>WASD</b> Drive · <b>LMB</b> Autocannon · <b>G</b> Exit · <b>R</b> Reload · <b>F</b> Strike',
   truck: '<b>WASD</b> Drive · <b>Shift</b> Turbo · <b>G</b> Exit · <b>T</b> Chat',
   bike: '<b>WASD</b> Ride · <b>Shift</b> Wheelie Boost · <b>G</b> Dismount · <b>T</b> Chat',
-  sportscar: '<b>WASD</b> Drive · <b>Shift</b> Nitro Turbo (195 KM/H!) · <b>G</b> Exit · <b>O</b> Drone',
+  sportscar: '<b>WASD</b> Drive · <b>Shift</b> Nitro Turbo (195 KM/H!) · <b>V</b> Camera · <b>G</b> Exit · <b>KIT</b> Customize',
   boat: '<b>WASD</b> Pilot Boat · <b>Shift</b> Full Throttle · <b>G</b> Exit · <b>M</b> Map',
 };
 

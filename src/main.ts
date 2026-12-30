@@ -90,7 +90,13 @@ ui = new GameUI(
     onMpLeave: () => engine.mp.leaveRoom(),
     onChatSend: (text) => engine.mp.sendChat(text),
     onToggleAutoShoot: () => engine.toggleAutoShoot(),
-    onToggleFps: () => engine.toggleFpsView(),
+    onToggleFps: () => {
+      if (engine.getPlayerUnitType() === 'sportscar') {
+        engine.cycleCarCamera();
+        return false;
+      }
+      return engine.toggleFpsView();
+    },
     onToggleCrouch: () => engine.toggleCrouch(),
     onToggleAds: () => engine.toggleAds(),
     onSelectWeaponSlot: (slot) => engine.selectWeaponSlot(slot),

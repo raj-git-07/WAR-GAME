@@ -28,6 +28,7 @@ import {
   createTruckModel,
   ModelParts,
 } from './models';
+import { CarSkin, HeadlightStyle, TaillightStyle, TireStyle, WheelDesign } from './supercar';
 import { ProceduralTextures } from './textures';
 
 export interface GarageCallbacks {
@@ -342,6 +343,45 @@ export class GarageUI {
           ${rims.map((r) => `<button class="g-pill ${cfg.rims === r.id ? 'active' : ''}" data-rim="${r.id}" type="button">${r.label}</button>`).join('')}
         </div>
       </div>
+
+      ${this.activeUnit === 'sportscar' ? `
+      <div class="g-section g-row-split">
+        <div>
+          <div class="g-label">ALLOY WHEEL DESIGN</div>
+          <div class="g-pills">
+            ${(['5spoke', 'mesh', 'turbine'] as WheelDesign[]).map((wd) => `<button class="g-pill ${(cfg.wheelDesign ?? '5spoke') === wd ? 'active' : ''}" data-wdesign="${wd}" type="button">${wd === '5spoke' ? '5-SPOKE' : wd.toUpperCase()}</button>`).join('')}
+          </div>
+        </div>
+        <div>
+          <div class="g-label">TIRE STYLE</div>
+          <div class="g-pills">
+            ${(['street', 'slick', 'offroad'] as TireStyle[]).map((ts) => `<button class="g-pill ${(cfg.tireStyle ?? 'street') === ts ? 'active' : ''}" data-tire="${ts}" type="button">${ts.toUpperCase()}</button>`).join('')}
+          </div>
+        </div>
+      </div>
+
+      <div class="g-section g-row-split">
+        <div>
+          <div class="g-label">HEADLIGHT LED</div>
+          <div class="g-pills">
+            ${(['ice', 'amber', 'cyan', 'matrix'] as HeadlightStyle[]).map((hl) => `<button class="g-pill ${(cfg.headlightStyle ?? 'ice') === hl ? 'active' : ''}" data-hl="${hl}" type="button">${hl === 'matrix' ? 'PURPLE' : hl.toUpperCase()}</button>`).join('')}
+          </div>
+        </div>
+        <div>
+          <div class="g-label">TAILLIGHT STYLE</div>
+          <div class="g-pills">
+            ${(['crimson', 'smoked', 'cyber'] as TaillightStyle[]).map((tl) => `<button class="g-pill ${(cfg.taillightStyle ?? 'crimson') === tl ? 'active' : ''}" data-tl="${tl}" type="button">${tl.toUpperCase()}</button>`).join('')}
+          </div>
+        </div>
+      </div>
+
+      <div class="g-section">
+        <div class="g-label">CAR SKIN / LIVERY</div>
+        <div class="g-pills">
+          ${(['clean', 'racing', 'carbon', 'cyber_grid'] as CarSkin[]).map((sk) => `<button class="g-pill ${(cfg.carSkin ?? 'clean') === sk ? 'active' : ''}" data-skin="${sk}" type="button">${sk === 'cyber_grid' ? 'CYBER' : sk.toUpperCase()}</button>`).join('')}
+        </div>
+      </div>
+      ` : ''}
     `;
 
     this.controlsEl.querySelectorAll<HTMLButtonElement>('[data-paint]').forEach((b) => {
@@ -380,6 +420,21 @@ export class GarageUI {
     this.controlsEl.querySelectorAll<HTMLButtonElement>('[data-rim]').forEach((b) => {
       b.addEventListener('click', () => this.updateField('rims', b.dataset.rim as RimStyle));
     });
+    this.controlsEl.querySelectorAll<HTMLButtonElement>('[data-wdesign]').forEach((b) => {
+      b.addEventListener('click', () => this.updateField('wheelDesign', b.dataset.wdesign as WheelDesign));
+    });
+    this.controlsEl.querySelectorAll<HTMLButtonElement>('[data-tire]').forEach((b) => {
+      b.addEventListener('click', () => this.updateField('tireStyle', b.dataset.tire as TireStyle));
+    });
+    this.controlsEl.querySelectorAll<HTMLButtonElement>('[data-hl]').forEach((b) => {
+      b.addEventListener('click', () => this.updateField('headlightStyle', b.dataset.hl as HeadlightStyle));
+    });
+    this.controlsEl.querySelectorAll<HTMLButtonElement>('[data-tl]').forEach((b) => {
+      b.addEventListener('click', () => this.updateField('taillightStyle', b.dataset.tl as TaillightStyle));
+    });
+    this.controlsEl.querySelectorAll<HTMLButtonElement>('[data-skin]').forEach((b) => {
+      b.addEventListener('click', () => this.updateField('carSkin', b.dataset.skin as CarSkin));
+    });
   }
 
   private createPreviewModel(unit: PlayerUnitType): ModelParts {
@@ -416,7 +471,7 @@ export class GarageUI {
       this.orbitDist = 6.2;
     } else if (unit === 'sportscar') {
       parts.root.position.set(0, 0, 0);
-      this.orbitDist = 8.4;
+      this.orbitDist = 6.7;
     } else if (unit === 'boat') {
       parts.root.position.set(0, 0.2, 0.4);
       this.orbitDist = 11.2;

@@ -4,7 +4,7 @@ export type PlayerUnitType = 'tank' | 'helicopter' | 'soldier' | 'apc' | 'truck'
 export type EnvTime = 'day' | 'night';
 export type Faction = 'ally' | 'enemy';
 export type GraphicsPreset = 'low' | 'medium' | 'high' | 'ultra';
-export type WeatherMode = 'clear' | 'rain' | 'storm';
+export type WeatherMode = 'clear' | 'rain' | 'storm' | 'fog' | 'dust';
 export type DifficultyLevel = 'easy' | 'normal' | 'hard' | 'extreme';
 
 export interface SafeZoneInfo {

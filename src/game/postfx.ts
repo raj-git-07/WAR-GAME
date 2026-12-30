@@ -11,6 +11,7 @@ const TacticalGradeShader = {
     uTime: { value: 0 },
     uDamage: { value: 0 },
     uBoost: { value: 0 },
+    uSpeedBlur: { value: 0 },
     uSaturation: { value: 1.08 },
     uContrast: { value: 1.06 },
     uVignette: { value: 0.28 },
@@ -27,6 +28,7 @@ const TacticalGradeShader = {
     uniform float uTime;
     uniform float uDamage;
     uniform float uBoost;
+    uniform float uSpeedBlur;
     uniform float uSaturation;
     uniform float uContrast;
     uniform float uVignette;
@@ -47,6 +49,17 @@ const TacticalGradeShader = {
       float g = texture2D(tDiffuse, vUv).g;
       float b = texture2D(tDiffuse, vUv - offset).b;
       vec3 col = vec3(r, g, b);
+
+      // Ultra-fast 4-tap radial motion blur for high-speed supercar & nitro boost!
+      if (uSpeedBlur > 0.02) {
+        vec2 blurDir = centered * (uSpeedBlur * 0.018 * dist);
+        vec3 acc = col * 0.4;
+        acc += texture2D(tDiffuse, vUv - blurDir * 0.6).rgb * 0.22;
+        acc += texture2D(tDiffuse, vUv - blurDir * 1.2).rgb * 0.16;
+        acc += texture2D(tDiffuse, vUv - blurDir * 1.8).rgb * 0.12;
+        acc += texture2D(tDiffuse, vUv - blurDir * 2.4).rgb * 0.1;
+        col = acc;
+      }
 
       // Mild cinematic contrast & saturation
       col = (col - 0.5) * uContrast + 0.5;
@@ -132,7 +145,7 @@ export class PostFxPipeline {
     }
   }
 
-  render(elapsed: number, damageFlash: number, boosting: boolean) {
+  render(elapsed: number, damageFlash: number, boosting: boolean, speedBlur = 0) {
     if (!this.enabled) {
       this.renderer.render(this.scene, this.camera);
       return;
@@ -140,6 +153,7 @@ export class PostFxPipeline {
     this.gradePass.uniforms.uTime.value = elapsed;
     this.gradePass.uniforms.uDamage.value = Math.min(1, damageFlash);
     this.gradePass.uniforms.uBoost.value = boosting ? 1 : 0;
+    this.gradePass.uniforms.uSpeedBlur.value = Math.max(0, Math.min(1, speedBlur));
     this.composer.render();
   }
 

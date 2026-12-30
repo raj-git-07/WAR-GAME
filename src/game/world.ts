@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BattlefieldId, EnvTime } from '../types';
+import { BattlefieldId, EnvTime, WeatherMode } from '../types';
 import {
   createJerseyBarrierGeometry,
   createProceduralBoulderGeometry,
@@ -86,6 +86,7 @@ export interface BattlefieldWorld {
   getNormal: (x: number, z: number, out?: THREE.Vector3) => THREE.Vector3;
   isOnBridge: (x: number, z: number) => boolean;
   setEnvTime: (time: EnvTime, scene: THREE.Scene) => void;
+  setWeather: (weather: WeatherMode, scene: THREE.Scene) => void;
   update: (dt: number, elapsed: number) => void;
   dispose: (scene: THREE.Scene) => void;
 }
@@ -1047,34 +1048,88 @@ export function createBattlefieldWorld(
     registerBoxCollider(x, z, 3.4, 7.2, 3.1, y);
   };
 
-  // Multi-story GTA-style City Building
+  // Architectural Modern Skyscraper (Podium lobby, stepped setback tower, reflective glass, spire & beacon)
   const addCityBuilding = (x: number, z: number, w: number, d: number, h: number) => {
     const y = getHeight(x, z);
     const bg = new THREE.Group();
     bg.position.set(x, y, z);
 
+    // Ground-floor podium lobby with dark reflective storefront glass band
+    const podH = Math.min(4.8, h * 0.25);
+    const podium = new THREE.Mesh(new THREE.BoxGeometry(w + 0.8, podH, d + 0.8), concreteMat);
+    podium.position.y = podH * 0.5;
+    podium.castShadow = true;
+    podium.receiveShadow = true;
+    bg.add(podium);
+
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(w + 1.8, 0.4, d + 1.8), steelMat);
+    canopy.position.y = podH + 0.1;
+    bg.add(canopy);
+
+    // Main curtain-wall tower shaft
     const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), facadeMat);
     body.position.y = h * 0.5;
     body.castShadow = true;
     body.receiveShadow = true;
     bg.add(body);
 
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 0.5, 0.8, d + 0.5), concreteMat);
-    roof.position.y = h + 0.4;
-    roof.castShadow = true;
-    bg.add(roof);
+    // Corner architectural steel mullions for realistic depth
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const col = new THREE.Mesh(new THREE.BoxGeometry(0.55, h, 0.55), steelMat);
+        col.position.set(sx * (w * 0.5), h * 0.5, sz * (d * 0.5));
+        bg.add(col);
+      }
+    }
 
-    // Rooftop AC unit
-    const ac = new THREE.Mesh(new THREE.BoxGeometry(w * 0.35, 2.0, d * 0.3), steelMat);
-    ac.position.set(w * 0.15, h + 1.4, -d * 0.15);
+    // Stepped upper setback crown for tall towers
+    let topY = h;
+    if (h >= 24) {
+      const tierH = h * 0.24;
+      const tier = new THREE.Mesh(new THREE.BoxGeometry(w * 0.72, tierH, d * 0.72), facadeMat);
+      tier.position.y = h + tierH * 0.5;
+      tier.castShadow = true;
+      bg.add(tier);
+      topY = h + tierH;
+
+      const crown = new THREE.Mesh(new THREE.BoxGeometry(w * 0.76, 0.75, d * 0.76), concreteMat);
+      crown.position.y = topY + 0.35;
+      bg.add(crown);
+
+      // Communication spire + blinking red aviation beacon (blooms cleanly!)
+      const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.34, 8.5, 8), steelMat);
+      spire.position.set(0, topY + 4.8, 0);
+      bg.add(spire);
+      const avBeacon = new THREE.Mesh(
+        new THREE.SphereGeometry(0.42, 8, 8),
+        new THREE.MeshStandardMaterial({ color: 0xff2b2b, emissive: 0xff1111, emissiveIntensity: 3.4 })
+      );
+      avBeacon.position.set(0, topY + 9.2, 0);
+      bg.add(avBeacon);
+    } else {
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 0.5, 0.75, d + 0.5), concreteMat);
+      roof.position.y = h + 0.35;
+      roof.castShadow = true;
+      bg.add(roof);
+    }
+
+    // Rooftop HVAC penthouse units
+    const ac = new THREE.Mesh(new THREE.BoxGeometry(w * 0.32, 1.9, d * 0.28), steelMat);
+    ac.position.set(w * 0.14, topY + 1.3, -d * 0.12);
     bg.add(ac);
 
-    // Glowing Neon City Billboard (like reference bottom-left!)
+    // Emissive Neon LED Architectural Strip / Billboard (glows via UnrealBloomPass!)
     const neonColors = [0x38bdf8, 0xf43f5e, 0xfacc15, 0xa855f7, 0x34d399];
-    const bbMat = new THREE.MeshBasicMaterial({ color: neonColors[Math.abs(Math.round(x + z)) % neonColors.length] });
-    const bb = new THREE.Mesh(new THREE.BoxGeometry(w * 0.62, 4.4, 0.35), bbMat);
-    bb.position.set(0, h * 0.62, d * 0.5 + 0.22);
+    const nc = neonColors[Math.abs(Math.round(x + z)) % neonColors.length];
+    const bbMat = new THREE.MeshStandardMaterial({ color: nc, emissive: nc, emissiveIntensity: 2.2, roughness: 0.2 });
+    const bb = new THREE.Mesh(new THREE.BoxGeometry(w * 0.58, 3.4, 0.32), bbMat);
+    bb.position.set(0, h * 0.58, d * 0.5 + 0.2);
     bg.add(bb);
+
+    // Glowing roof trim strip
+    const trimBar = new THREE.Mesh(new THREE.BoxGeometry(w + 0.2, 0.28, d + 0.2), bbMat);
+    trimBar.position.y = h - 0.5;
+    bg.add(trimBar);
 
     group.add(bg);
     registerBoxCollider(x, z, w, d, h + 1, y);
@@ -2016,7 +2071,47 @@ export function createBattlefieldWorld(
   };
 
   const waterMat = waterMesh.material as THREE.MeshStandardMaterial;
+  let currentEnv: EnvTime = initialEnv;
+  const setWeather = (weather: WeatherMode, scRef: THREE.Scene) => {
+    const isNight = currentEnv === 'night';
+    const isWet = weather === 'rain' || weather === 'storm';
+
+    // Wet reflective roads during rain & storm!
+    roadMat.roughness = isWet ? 0.16 : 0.78;
+    roadMat.metalness = isWet ? 0.56 : 0.16;
+    roadMat.envMapIntensity = isWet ? 2.2 : 1.0;
+    roadMat.needsUpdate = true;
+
+    sidewalkMat.roughness = isWet ? 0.28 : 0.92;
+    sidewalkMat.needsUpdate = true;
+
+    if (weather === 'fog') {
+      scRef.fog = new THREE.FogExp2(isNight ? 0x1e293b : 0xb8c4cf, 0.0085);
+    } else if (weather === 'dust') {
+      scRef.fog = new THREE.FogExp2(isNight ? 0x4b3822 : 0xd4a46a, 0.009);
+    } else if (weather === 'storm') {
+      scRef.fog = new THREE.FogExp2(isNight ? 0x0b1018 : 0x4a5562, 0.0052);
+    } else if (weather === 'rain') {
+      scRef.fog = new THREE.FogExp2(isNight ? 0x101826 : 0x708090, 0.0036);
+    } else {
+      scRef.fog = new THREE.FogExp2(
+        isNight ? 0x0f1826 : mapId === 'desert' ? 0xd9a774 : 0xaad0ee,
+        isNight ? 0.0022 : 0.0014
+      );
+    }
+    if (isWet) {
+      cloudMat.color.setHex(weather === 'storm' ? 0x475569 : 0x8b98a8);
+    } else {
+      cloudMat.color.setHex(isNight ? 0x263242 : 0xf6f4ee);
+    }
+  };
+
   setEnvTime(initialEnv, scene);
+  const baseSetEnv = setEnvTime;
+  const setEnvWrapped = (time: EnvTime, scRef: THREE.Scene) => {
+    currentEnv = time;
+    baseSetEnv(time, scRef);
+  };
 
   const update = (dt: number, elapsed: number) => {
     spotlights.forEach((sp, i) => {
@@ -2085,7 +2180,8 @@ export function createBattlefieldWorld(
     getRawTerrainHeight,
     getNormal,
     isOnBridge,
-    setEnvTime,
+    setEnvTime: setEnvWrapped,
+    setWeather,
     update,
     dispose,
   };

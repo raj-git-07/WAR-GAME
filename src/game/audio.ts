@@ -281,6 +281,93 @@ export class SoundEngine {
     src.stop(t + 0.32);
   }
 
+  // Continuous engine, drift, rain & thunder ambience timers
+  private engineTimer = 0;
+  private driftTimer = 0;
+  private rainTimer = 0;
+
+  tickEngine(dt: number, speedRatio: number, boosting: boolean, isSportscar: boolean) {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const clamped = Math.max(0.05, Math.min(1.4, speedRatio));
+    const interval = isSportscar ? Math.max(0.042, 0.09 - clamped * 0.036) : Math.max(0.075, 0.13 - clamped * 0.03);
+    this.engineTimer -= dt;
+    if (this.engineTimer > 0) return;
+    this.engineTimer = interval;
+
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = isSportscar ? 'sawtooth' : 'triangle';
+    const baseFreq = isSportscar ? (58 + clamped * 135 + (boosting ? 38 : 0)) : (36 + clamped * 44);
+    osc.frequency.setValueAtTime(baseFreq, t);
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = isSportscar ? (280 + clamped * 520) : 180;
+    g.gain.setValueAtTime(isSportscar ? 0.042 + clamped * 0.035 : 0.04, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + interval * 1.15);
+    osc.connect(filter).connect(g).connect(this.masterGain);
+    osc.start(t);
+    osc.stop(t + interval * 1.2);
+  }
+
+  tickDrift(dt: number) {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
+    this.driftTimer -= dt;
+    if (this.driftTimer > 0) return;
+    this.driftTimer = 0.09;
+    const t = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1650 + Math.random() * 250, t);
+    filter.Q.value = 3.2;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.045, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+    src.connect(filter).connect(g).connect(this.masterGain);
+    src.start(t);
+    src.stop(t + 0.12);
+  }
+
+  tickRainAmbience(dt: number, heavy: boolean) {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
+    this.rainTimer -= dt;
+    if (this.rainTimer > 0) return;
+    this.rainTimer = 0.22;
+    const t = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = heavy ? 1200 : 1850;
+    filter.Q.value = 0.6;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(heavy ? 0.065 : 0.036, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+    src.connect(filter).connect(g).connect(this.masterGain);
+    src.start(t);
+    src.stop(t + 0.3);
+  }
+
+  playThunder() {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
+    const t = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(240, t);
+    filter.frequency.exponentialRampToValueAtTime(55, t + 2.2);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.01, t);
+    g.gain.linearRampToValueAtTime(0.32, t + 0.18);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 2.4);
+    src.connect(filter).connect(g).connect(this.masterGain);
+    src.start(t);
+    src.stop(t + 2.5);
+  }
+
   // Call every frame while player pilots helicopter
   tickRotor(dt: number, boosting: boolean) {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;

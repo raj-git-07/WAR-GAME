@@ -34,6 +34,7 @@ import {
 import { SoundEngine } from './audio';
 import { EffectsManager } from './effects';
 import { PostFxPipeline } from './postfx';
+import { SportsCarRig, WHEEL_RADIUS } from './supercar';
 import { getGameViewport, toGameDelta } from './viewport';
 import { CAMPAIGN_LEVELS, CampaignLevel } from './levels';
 import { getWeaponBySlot, RARITY_COLORS, WEAPON_CATALOG } from './weapons';
@@ -348,6 +349,19 @@ export class GameEngine {
   private pGrounded = true;
   private pAnimPhase = 0;
   private pBoosting = false;
+  // Realistic Sports Car dynamics & camera modes
+  private carSteerAngle = 0;
+  private carWheelSpin = 0;
+  private carPitch = 0;
+  private carRoll = 0;
+  private carSuspY = 0;
+  private carSuspVel = 0;
+  private carLastGroundY = 0;
+  private carPrevSpeed = 0;
+  private carSmokeTimer = 0;
+  private carSkidTimer = 0;
+  private carSpeedBlur = 0;
+  private carCamMode: 'follow' | 'closeup' | 'front' | 'side' = 'follow';
   private airstrikeCharge = 1.0;
   private lastAttackerId = '';
   private lastAttackerName = 'OPFOR';
@@ -572,6 +586,13 @@ export class GameEngine {
 
   toggleAutoShoot(): boolean { this.autoShoot = !this.autoShoot; return this.autoShoot; }
   toggleFpsView(): boolean { this.fpsView = !this.fpsView; return this.fpsView; }
+  cycleCarCamera(): string {
+    const order: ('follow' | 'closeup' | 'front' | 'side')[] = ['follow', 'closeup', 'front', 'side'];
+    this.carCamMode = order[(order.indexOf(this.carCamMode) + 1) % order.length];
+    this.cb.onKillFeed({ text: `CAMERA: ${this.carCamMode.toUpperCase()}`, kind: 'ally', age: 0 });
+    return this.carCamMode;
+  }
+  getCarCamMode(): string { return this.carCamMode; }
   toggleCrouch() {
     if (this.playerUnitType === 'soldier' && (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) && !this.sliding && Math.hypot(this.pVx, this.pVz) > 9) {
       this.sliding = true;
@@ -658,10 +679,12 @@ export class GameEngine {
   }
 
   cycleWeatherMode(): WeatherMode {
-    const order: WeatherMode[] = ['clear', 'rain', 'storm'];
+    const order: WeatherMode[] = ['clear', 'rain', 'storm', 'fog', 'dust'];
     this.weather = order[(order.indexOf(this.weather) + 1) % order.length];
     this.ensureRainPoints();
-    if (this.rainPoints) this.rainPoints.visible = this.weather !== 'clear';
+    if (this.rainPoints) this.rainPoints.visible = this.weather === 'rain' || this.weather === 'storm';
+    this.world.setWeather(this.weather, this.scene);
+    this.cb.onKillFeed({ text: `WEATHER: ${this.weather.toUpperCase()}`, kind: 'ally', age: 0 });
     return this.weather;
   }
 
@@ -1699,7 +1722,10 @@ export class GameEngine {
         this.cb.onKillFeed({ text: this.droneMode ? 'RECON DRONE ONLINE (WASD FLY, O EXIT)' : 'RECON DRONE OFFLINE', kind: 'ally', age: 0 });
       }
       else if (code === 'KeyQ' && this.playerUnitType === 'soldier') this.selectWeaponSlot((this.activeWeaponSlot % 5) + 1);
-      else if (code === 'KeyV') this.pShoulderSide *= -1;
+      else if (code === 'KeyV') {
+        if (this.playerUnitType === 'sportscar') this.cycleCarCamera();
+        else this.pShoulderSide *= -1;
+      }
       else if (code === 'KeyT' && this.mp.getRoomCode()) {
         e.preventDefault();
         this.releasePointerLockSafe();
@@ -1882,7 +1908,7 @@ export class GameEngine {
     }
 
     this.updateCamera(dt);
-    this.postFx.render(this.elapsed, this.damageFlash, this.pBoosting);
+    this.postFx.render(this.elapsed, this.damageFlash, this.pBoosting, this.carSpeedBlur);
   };
 
   private updateShowcase(dt: number) {
@@ -2045,6 +2071,17 @@ export class GameEngine {
     if (this.playerUnitType === 'tank' || this.playerUnitType === 'apc' || this.playerUnitType === 'truck' || this.playerUnitType === 'bike' || this.playerUnitType === 'sportscar' || this.playerUnitType === 'boat') {
       const movingNow = Math.hypot(this.pVx, this.pVz) > 1.2;
       if (movingNow) this.pFuel = Math.max(0, this.pFuel - dt * 0.45);
+      // Dynamic procedural vehicle engine hum (scales with speed & nitro boost!)
+      this.audio.tickEngine(dt, Math.hypot(this.pVx, this.pVz) / 38, this.pBoosting, this.playerUnitType === 'sportscar');
+      // River boat wake spray & splash particles!
+      if (this.playerUnitType === 'boat' && movingNow && Math.random() < 0.45) {
+        this.effects.spawnTireSmoke(
+          this.pX + Math.sin(this.pYaw) * 3.4,
+          WATER_LEVEL + 0.15,
+          this.pZ + Math.cos(this.pYaw) * 3.4,
+          0xe0f2fe
+        );
+      }
       // Auto-refuel & repair when parked under the roadside Fuel Station canopy (42, 44)!
       if (this.mapId !== 'urban' && Math.hypot(this.pX - 42, this.pZ - 44) < 12) {
         this.pFuel = Math.min(100, this.pFuel + dt * 32);
@@ -2085,8 +2122,84 @@ export class GameEngine {
         if (this.playerUnitType === 'tank') this.playerParts.barrel.position.z = -1.85 + this.pRecoil * 0.85;
       }
       if (this.playerParts.wheels) {
-        const spd = Math.hypot(this.pVx, this.pVz) * (moveInput < 0 ? -1 : 1);
-        this.playerParts.wheels.forEach((wh) => (wh.rotation.x -= spd * dt * 0.55));
+        const carRig = this.playerUnitType === 'sportscar' ? (this.playerParts.root.userData?.sportsCarRig as SportsCarRig | undefined) : undefined;
+        const speedMag = Math.hypot(this.pVx, this.pVz);
+        if (carRig) {
+          // Exact signed forward speed for accurate rolling, braking & reversing!
+          const fwdDot = this.pVx * fx + this.pVz * fz;
+          const isReversing = fwdDot < -1.0 || (moveInput < -0.1 && speedMag < 2.2);
+          const isBraking = (moveInput < -0.1 && fwdDot > 1.8) || (moveInput === 0 && speedMag < this.carPrevSpeed - 0.12 && speedMag > 2.0);
+          const isDrifting = speedMag > 16 && Math.abs(turnInput) > 0.35;
+          const accel = (fwdDot - this.carPrevSpeed) / Math.max(dt, 0.008);
+          this.carPrevSpeed = fwdDot;
+
+          // 1. Speed-accurate wheel spin & steering front wheels + steering wheel!
+          this.carWheelSpin += (fwdDot / WHEEL_RADIUS) * dt;
+          this.carSteerAngle = THREE.MathUtils.lerp(this.carSteerAngle, turnInput * 0.48, Math.min(1, dt * 11));
+          carRig.wheelPivots.forEach((p) => { p.rotation.y = this.carSteerAngle; });
+          carRig.wheelSpinGroups.forEach((w) => { w.rotation.x = -this.carWheelSpin; });
+          carRig.steeringWheel.rotation.z = this.carSteerAngle * 2.4;
+
+          // 2. Spring-damper suspension bounce over bumps + pitch/roll body transfer!
+          const groundDelta = this.pY - this.carLastGroundY;
+          this.carLastGroundY = this.pY;
+          this.carSuspVel -= THREE.MathUtils.clamp(groundDelta * 22, -4.5, 4.5);
+          this.carSuspVel += (-this.carSuspY * 68 - this.carSuspVel * 9.5) * dt;
+          this.carSuspY = THREE.MathUtils.clamp(this.carSuspY + this.carSuspVel * dt, -0.11, 0.14);
+
+          const targetPitch = THREE.MathUtils.clamp(-accel * 0.0042 + (isBraking ? 0.048 : 0), -0.065, 0.07);
+          const targetRoll = THREE.MathUtils.clamp(-turnInput * Math.min(1, speedMag / 28) * 0.075, -0.09, 0.09);
+          this.carPitch = THREE.MathUtils.lerp(this.carPitch, targetPitch, Math.min(1, dt * 9));
+          this.carRoll = THREE.MathUtils.lerp(this.carRoll, targetRoll, Math.min(1, dt * 9));
+          carRig.chassis.position.y = this.carSuspY;
+          carRig.chassis.rotation.x = this.carPitch;
+          carRig.chassis.rotation.z = this.carRoll;
+
+          // 3. Dynamic Brake Lights, Reverse Lights & Nitro Exhaust Flames!
+          carRig.brakeLightMat.emissiveIntensity = isBraking ? 4.8 : 0.45;
+          carRig.reverseLightMat.emissiveIntensity = isReversing ? 3.8 : 0.0;
+          carRig.exhaustFlames.forEach((fl) => {
+            fl.visible = this.pBoosting && moveInput >= 0;
+            if (fl.visible) {
+              const flick = 0.8 + Math.random() * 0.55;
+              fl.scale.set(1, flick, 1);
+            }
+          });
+
+          // 4. Tire Smoke, Off-road Dust & Persistent Skid Marks during drifting / hard braking!
+          this.carSmokeTimer -= dt;
+          this.carSkidTimer -= dt;
+          const offRoad = Math.abs(this.pX) > 10.5 && this.mapId !== 'urban';
+          if ((isDrifting || (isBraking && speedMag > 10)) && this.carSmokeTimer <= 0) {
+            this.carSmokeTimer = 0.045;
+            if (isDrifting) this.audio.tickDrift(dt);
+            const dustCol = offRoad ? (this.mapId === 'desert' ? 0xd9be8a : 0x9c927d) : 0xe5e7eb;
+            const rx = Math.cos(this.pYaw), rz = -Math.sin(this.pYaw);
+            for (const s of [-0.98, 0.98]) {
+              const wx = this.pX - fx * 1.42 + rx * s;
+              const wz = this.pZ - fz * 1.42 + rz * s;
+              this.effects.spawnTireSmoke(wx, this.pY, wz, dustCol);
+            }
+          }
+          if ((isDrifting || (isBraking && speedMag > 12)) && !offRoad && this.carSkidTimer <= 0) {
+            this.carSkidTimer = 0.032;
+            const rx = Math.cos(this.pYaw), rz = -Math.sin(this.pYaw);
+            for (const s of [-0.98, 0.98]) {
+              const wx = this.pX - fx * 1.42 + rx * s;
+              const wz = this.pZ - fz * 1.42 + rz * s;
+              this.effects.spawnSkidMark(wx, this.pY, wz, this.pYaw);
+            }
+          }
+          this.carSpeedBlur = THREE.MathUtils.lerp(
+            this.carSpeedBlur,
+            Math.max(0, Math.min(1, (speedMag - 26) / 28)) * (this.pBoosting ? 1.0 : 0.65),
+            Math.min(1, dt * 6)
+          );
+        } else {
+          const spd = speedMag * (moveInput < 0 ? -1 : 1);
+          this.playerParts.wheels.forEach((wh) => (wh.rotation.x -= spd * dt * 0.55));
+          this.carSpeedBlur = THREE.MathUtils.lerp(this.carSpeedBlur, 0, Math.min(1, dt * 6));
+        }
       }
 
       if (this.playerUnitType === 'tank') {
@@ -2357,14 +2470,19 @@ export class GameEngine {
   }
 
   private updateWeather(dt: number) {
-    if (this.weather === 'clear') return;
+    const isRainy = this.weather === 'rain' || this.weather === 'storm';
+    if (!isRainy) {
+      if (this.rainPoints) this.rainPoints.visible = false;
+      return;
+    }
+    this.audio.tickRainAmbience(dt, this.weather === 'storm');
     this.ensureRainPoints();
     if (!this.rainPoints) return;
     this.rainPoints.visible = true;
     this.rainPoints.position.set(this.pX, this.pY, this.pZ);
     const pos = this.rainPoints.geometry.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < pos.count; i++) {
-      let y = pos.getY(i) - 52 * dt;
+      let y = pos.getY(i) - (this.weather === 'storm' ? 68 : 52) * dt;
       if (y < -4) y = 48;
       pos.setY(i, y);
     }
@@ -2377,10 +2495,10 @@ export class GameEngine {
         this.damageFlash = 0;
         const flashEl = document.getElementById('flash-overlay');
         if (flashEl) {
-          flashEl.style.opacity = '0.55';
+          flashEl.style.opacity = '0.58';
           setTimeout(() => { flashEl.style.opacity = '0'; }, 95);
         }
-        this.audio.playExplosion(120, true);
+        this.audio.playThunder();
       }
     }
   }
@@ -3103,9 +3221,46 @@ export class GameEngine {
       this.camera.lookAt(this.dronePos.x + fx * 30, this.dronePos.y - 24, this.dronePos.z + fz * 30);
       return;
     }
-    const targetFov = this.adsActive && this.playerUnitType === 'soldier' ? 28 : this.pBoosting ? 70 : 62;
-    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 12));
+    const targetFov = this.adsActive && this.playerUnitType === 'soldier'
+      ? 28
+      : this.playerUnitType === 'sportscar'
+        ? (this.carCamMode === 'closeup' ? 46 : this.pBoosting ? 74 : 60 + Math.min(8, Math.hypot(this.pVx, this.pVz) * 0.16))
+        : this.pBoosting ? 70 : 62;
+    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 10));
     this.camera.updateProjectionMatrix();
+
+    // Cinematic Multi-Angle Supercar Camera Modes (Follow, Close-Up, Front, Side)
+    if (this.playerUnitType === 'sportscar') {
+      const fx = -Math.sin(this.pYaw), fz = -Math.cos(this.pYaw);
+      const rx = Math.cos(this.pYaw), rz = -Math.sin(this.pYaw);
+      const spd = Math.hypot(this.pVx, this.pVz);
+      let desired = this.vTmp1;
+      let lookTarget = this.vTmp2;
+
+      if (this.carCamMode === 'closeup') {
+        desired.set(this.pX - fx * 4.4 + rx * 2.3, this.pY + 1.45, this.pZ - fz * 4.4 + rz * 2.3);
+        lookTarget.set(this.pX + fx * 0.3, this.pY + 0.72, this.pZ + fz * 0.3);
+      } else if (this.carCamMode === 'front') {
+        desired.set(this.pX + fx * 5.2 + rx * 1.4, this.pY + 1.28, this.pZ + fz * 5.2 + rz * 1.4);
+        lookTarget.set(this.pX - fx * 0.4, this.pY + 0.68, this.pZ - fz * 0.4);
+      } else if (this.carCamMode === 'side') {
+        desired.set(this.pX + rx * 6.0 - fx * 0.3, this.pY + 1.38, this.pZ + rz * 6.0 - fz * 0.3);
+        lookTarget.set(this.pX, this.pY + 0.74, this.pZ);
+      } else {
+        // Silky-smooth low cinematic chase camera (uses mouse/touch orbit yaw smoothly)
+        const dist = 7.4 + Math.min(2.2, spd * 0.045) + (this.pBoosting ? 0.9 : 0);
+        const h = 2.45 + Math.sin(this.pCamPitch) * 2.8;
+        desired.set(
+          this.pX + Math.sin(this.pCamYaw) * dist,
+          Math.max(this.pY + h, this.world.getHeight(this.pX + Math.sin(this.pCamYaw) * dist, this.pZ + Math.cos(this.pCamYaw) * dist) + 1.2),
+          this.pZ + Math.cos(this.pCamYaw) * dist
+        );
+        lookTarget.set(this.pX + fx * 6.5, this.pY + 1.05, this.pZ + fz * 6.5);
+      }
+      this.camera.position.lerp(desired, Math.min(1, dt * (this.carCamMode === 'follow' ? 8.5 : 10)));
+      this.camera.lookAt(lookTarget);
+      return;
+    }
 
     if (this.fpsView && this.playerUnitType === 'soldier') {
       const eyeY = this.pY + (this.crouching ? 1.8 : 2.5);

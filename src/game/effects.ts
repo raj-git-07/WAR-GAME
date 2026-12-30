@@ -58,6 +58,16 @@ export class EffectsManager {
   private ringGeo = new THREE.RingGeometry(0.8, 1.25, 20);
   private scorchGeo = new THREE.CircleGeometry(1, 14);
   private scorches: THREE.Mesh[] = [];
+  private skidMarks: THREE.Mesh[] = [];
+  private skidGeo = new THREE.PlaneGeometry(0.32, 0.95);
+  private skidMat = new THREE.MeshBasicMaterial({
+    color: 0x0b0c0e,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+  });
   private bloodDecals: THREE.Mesh[] = [];
   private matCache = new Map<string, THREE.SpriteMaterial>();
   public gpuParticles: GpuParticleSystem;
@@ -90,6 +100,7 @@ export class EffectsManager {
     this.rings.forEach((r) => this.scene.remove(r.mesh));
     this.flashes.forEach((f) => this.scene.remove(f.light));
     this.scorches.forEach((s) => this.scene.remove(s));
+    this.skidMarks.forEach((s) => this.scene.remove(s));
     this.bloodDecals.forEach((b) => this.scene.remove(b));
     this.particles = [];
     this.debris = [];
@@ -97,6 +108,7 @@ export class EffectsManager {
     this.plumes = [];
     this.flashes = [];
     this.scorches = [];
+    this.skidMarks = [];
     this.bloodDecals = [];
     this.gpuParticles.clear();
   }
@@ -389,6 +401,41 @@ export class EffectsManager {
       if (this.plumes.length > 10) this.plumes.shift();
       this.plumes.push({ x, y: y + 0.8, z, life: 16, timer: 0 });
     }
+  }
+
+  // Billowing white tire smoke during drifting / heavy braking
+  spawnTireSmoke(x: number, y: number, z: number, dustColor = 0xe5e7eb) {
+    this.spawnSprite(
+      this.textures.smokePuff,
+      dustColor,
+      x + (Math.random() - 0.5) * 0.25,
+      y + 0.16,
+      z + (Math.random() - 0.5) * 0.25,
+      (Math.random() - 0.5) * 1.4,
+      0.85 + Math.random() * 0.85,
+      (Math.random() - 0.5) * 1.4,
+      0.62 + Math.random() * 0.25,
+      0.55,
+      2.35,
+      -0.25,
+      false,
+      0.18
+    );
+  }
+
+  // Persistent dark rubber skid-mark strip laid behind rear tires on road
+  spawnSkidMark(x: number, groundY: number, z: number, yaw: number) {
+    if (this.skidMarks.length > 140) {
+      const old = this.skidMarks.shift();
+      if (old) this.scene.remove(old);
+    }
+    const m = new THREE.Mesh(this.skidGeo, this.skidMat);
+    m.rotation.order = 'YXZ';
+    m.rotation.x = -Math.PI / 2;
+    m.rotation.y = yaw;
+    m.position.set(x, groundY + 0.055, z);
+    this.scene.add(m);
+    this.skidMarks.push(m);
   }
 
   addAmbientFirePlume(x: number, y: number, z: number, duration = 9999) {

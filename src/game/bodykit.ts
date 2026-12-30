@@ -1,6 +1,15 @@
 import * as THREE from 'three';
 import { PlayerUnitType } from '../types';
 import { ModelParts } from './models';
+import {
+  CarSkin,
+  HeadlightStyle,
+  populateWheelVisuals,
+  SportsCarRig,
+  TaillightStyle,
+  TireStyle,
+  WheelDesign,
+} from './supercar';
 
 export type PaintPresetId =
   | 'default'
@@ -30,6 +39,12 @@ export interface BodyKitConfig {
   underglow: boolean;
   decal: DecalStyle;
   rims: RimStyle;
+  // Detailed Sports Car options
+  wheelDesign?: WheelDesign;
+  tireStyle?: TireStyle;
+  headlightStyle?: HeadlightStyle;
+  taillightStyle?: TaillightStyle;
+  carSkin?: CarSkin;
 }
 
 export type BodyKitMap = Record<PlayerUnitType, BodyKitConfig>;
@@ -148,6 +163,11 @@ export function getDefaultBodyKit(): BodyKitConfig {
     underglow: false,
     decal: 'none',
     rims: 'stock',
+    wheelDesign: '5spoke',
+    tireStyle: 'street',
+    headlightStyle: 'ice',
+    taillightStyle: 'crimson',
+    carSkin: 'clean',
   };
 }
 
@@ -197,6 +217,11 @@ export function randomBodyKit(): BodyKitConfig {
     underglow: Math.random() > 0.3,
     decal: pick<DecalStyle>(['none', 'stripes', 'chevron']),
     rims: pick<RimStyle>(['stock', 'gold', 'neon', 'stealth']),
+    wheelDesign: pick<WheelDesign>(['5spoke', 'mesh', 'turbine']),
+    tireStyle: pick<TireStyle>(['street', 'slick', 'offroad']),
+    headlightStyle: pick<HeadlightStyle>(['ice', 'amber', 'cyan', 'matrix']),
+    taillightStyle: pick<TaillightStyle>(['crimson', 'smoked', 'cyber']),
+    carSkin: pick<CarSkin>(['clean', 'racing', 'carbon', 'cyber_grid']),
   };
 }
 
@@ -683,7 +708,195 @@ function buildBoatKit(kitRoot: THREE.Group, cfg: BodyKitConfig, bodyMat: THREE.M
   }
 }
 
+/**
+ * Procedural carbon weave / racing livery / cyber grid texture for car skins.
+ */
+function createCarSkinTexture(skin: CarSkin, baseHex: string, accentHex: string): THREE.CanvasTexture | null {
+  if (skin === 'clean') return null;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  if (skin === 'carbon') {
+    ctx.fillStyle = '#14171b';
+    ctx.fillRect(0, 0, 256, 256);
+    for (let y = 0; y < 256; y += 8) {
+      for (let x = 0; x < 256; x += 8) {
+        const alt = ((x + y) / 8) % 2 === 0;
+        ctx.fillStyle = alt ? '#232830' : '#0f1216';
+        ctx.fillRect(x, y, 4, 8);
+        ctx.fillStyle = alt ? '#1a1e24' : '#2a303a';
+        ctx.fillRect(x + 4, y, 4, 8);
+      }
+    }
+  } else if (skin === 'racing') {
+    ctx.fillStyle = baseHex;
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.fillStyle = accentHex;
+    ctx.fillRect(0, 88, 256, 22);
+    ctx.fillRect(0, 146, 256, 22);
+    ctx.fillStyle = 'rgba(255,255,255,0.88)';
+    ctx.fillRect(0, 118, 256, 20);
+  } else {
+    // cyber_grid
+    ctx.fillStyle = baseHex;
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = 3;
+    for (let p = 0; p < 256; p += 32) {
+      ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, 256); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(256, p); ctx.stroke();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Tailored AAA customization path for the sculpted mid-engine sports car.
+ */
+function applySportsCarCustomization(rig: SportsCarRig, cfg: BodyKitConfig) {
+  const paintHex = getPaintHex(cfg) ?? '#0e1522';
+  const accentHex = cfg.accentColor || '#38bdf8';
+  const finishProps = getFinishProps(cfg.finish, cfg.paint);
+  const skin: CarSkin = cfg.carSkin ?? 'clean';
+
+  // Clearcoat metallic paint + optional carbon/livery/cyber skin!
+  const skinTex = createCarSkinTexture(skin, paintHex, accentHex);
+  rig.bodyMat.map = skinTex;
+  rig.bodyMat.color.set(skin === 'carbon' ? '#ffffff' : paintHex);
+  rig.bodyMat.roughness = cfg.finish === 'matte' ? 0.82 : finishProps.roughness;
+  rig.bodyMat.metalness = cfg.finish === 'matte' ? 0.14 : finishProps.metalness;
+  rig.bodyMat.clearcoat = cfg.finish === 'matte' ? 0.08 : 1.0;
+  rig.bodyMat.clearcoatRoughness = cfg.finish === 'chrome' ? 0.02 : 0.06;
+  rig.bodyMat.needsUpdate = true;
+
+  // Rim & caliper finish
+  const rimColor =
+    cfg.rims === 'gold' ? 0xd4af37 :
+    cfg.rims === 'neon' ? new THREE.Color(accentHex).getHex() :
+    cfg.rims === 'stealth' ? 0x16181d : 0xd1d8e0;
+  rig.rimMat.color.setHex(rimColor);
+  rig.rimMat.roughness = cfg.rims === 'stealth' ? 0.58 : 0.18;
+  rig.rimMat.metalness = cfg.rims === 'stealth' ? 0.45 : 0.92;
+  rig.rimMat.emissive.set(cfg.rims === 'neon' ? accentHex : '#000000');
+  rig.rimMat.emissiveIntensity = cfg.rims === 'neon' ? 0.55 : 0;
+  rig.caliperMat.color.set(accentHex);
+
+  // Swap alloy wheel design & tire style across all 4 independent assemblies!
+  const wDesign: WheelDesign = cfg.wheelDesign ?? '5spoke';
+  const tStyle: TireStyle = cfg.tireStyle ?? 'street';
+  rig.wheelSpinGroups.forEach((spin, i) => {
+    const isRight = i === 1 || i === 3;
+    const isRear = i >= 2;
+    const cal = populateWheelVisuals(
+      spin,
+      rig.wheelGroupContainers[i],
+      wDesign,
+      tStyle,
+      rig.rimMat,
+      rig.tireMat,
+      rig.caliperMat,
+      isRight,
+      isRear
+    );
+    rig.caliperMeshes[i] = cal;
+  });
+
+  // Customize Headlights & DRLs
+  const hlStyle: HeadlightStyle = cfg.headlightStyle ?? 'ice';
+  const hlColor =
+    hlStyle === 'amber' ? 0xfbbf24 :
+    hlStyle === 'cyan' ? 0x38bdf8 :
+    hlStyle === 'matrix' ? 0xa855f7 : 0xf0f9ff;
+  rig.headlightMat.color.setHex(hlColor);
+  rig.headlightMat.emissive.setHex(hlColor);
+  rig.headlightMat.emissiveIntensity = 3.0;
+  rig.drlMat.color.setHex(hlColor);
+  rig.drlMat.emissive.setHex(hlColor);
+  rig.drlMat.emissiveIntensity = 3.4;
+
+  // Customize Taillights
+  const tlStyle: TaillightStyle = cfg.taillightStyle ?? 'crimson';
+  const tlColor = tlStyle === 'cyber' ? 0x38bdf8 : tlStyle === 'smoked' ? 0x7f1d1d : 0xef4444;
+  rig.taillightMat.color.setHex(tlColor);
+  rig.taillightMat.emissive.setHex(tlColor);
+  rig.taillightMat.emissiveIntensity = tlStyle === 'smoked' ? 1.2 : 2.6;
+
+  // Underglow LED neon kit
+  rig.underglowGroup.visible = cfg.underglow;
+  rig.underglowMat.color.set(accentHex);
+  rig.underglowMat.emissive.set(accentHex);
+
+  // Clear old dynamic aero groups
+  rig.bodyKitGroup.clear();
+  rig.spoilerGroup.clear();
+  rig.decalGroup.clear();
+
+  const carbonMat = makeKitMaterial('#16191d', 0.28, 0.58);
+  const accentMat = makeKitMaterial(accentHex, 0.26, 0.58);
+
+  // Body kit (Widebody / GT3 Aero) fitted cleanly to exact sculpted supercar dimensions!
+  if (cfg.armorKit === 'kit1') {
+    addBox(rig.bodyKitGroup, 2.38, 0.055, 0.58, 0, 0.2, -2.38, carbonMat);
+    addBox(rig.bodyKitGroup, 2.4, 0.04, 0.12, 0, 0.21, -2.64, accentMat);
+    for (const side of [-1, 1]) {
+      addBox(rig.bodyKitGroup, 0.18, 0.07, 2.2, side * 1.12, 0.21, 0, carbonMat);
+      addBox(rig.bodyKitGroup, 0.05, 0.04, 2.1, side * 1.2, 0.21, 0, accentMat);
+      // Wide bolted arch extensions
+      addBox(rig.bodyKitGroup, 0.14, 0.22, 0.92, side * 1.11, 0.62, -1.42, rig.bodyMat);
+      addBox(rig.bodyKitGroup, 0.14, 0.26, 0.96, side * 1.14, 0.64, 1.42, rig.bodyMat);
+    }
+  } else if (cfg.armorKit === 'kit2') {
+    // Full GT3 RS track aero package
+    addBox(rig.bodyKitGroup, 2.46, 0.06, 0.68, 0, 0.2, -2.42, carbonMat);
+    addBox(rig.bodyKitGroup, 2.48, 0.04, 0.12, 0, 0.21, -2.74, accentMat);
+    for (const side of [-1, 1]) {
+      addBox(rig.bodyKitGroup, 0.28, 0.045, 0.52, side * 1.12, 0.48, -2.1, accentMat, 0, 0, side * -0.2);
+      addBox(rig.bodyKitGroup, 0.22, 0.07, 2.2, side * 1.14, 0.21, 0, carbonMat);
+      addBox(rig.bodyKitGroup, 0.05, 0.04, 2.18, side * 1.25, 0.21, 0, accentMat);
+      // Tall rear diffuser side blades
+      addBox(rig.bodyKitGroup, 0.05, 0.28, 0.46, side * 1.02, 0.34, 2.34, accentMat);
+    }
+    // Roof aero intake fin
+    addBox(rig.bodyKitGroup, 0.08, 0.18, 0.72, 0, 1.32, 0.38, accentMat);
+  }
+
+  // Spoilers (GT Wing / Ducktail)
+  if (cfg.addon === 'addon1') {
+    addBox(rig.spoilerGroup, 2.34, 0.065, 0.42, 0, 1.34, 2.24, carbonMat, -0.14, 0, 0);
+    for (const side of [-1, 1]) {
+      addBox(rig.spoilerGroup, 0.055, 0.44, 0.22, side * 0.62, 1.12, 2.18, carbonMat, 0.18, 0, 0);
+      addBox(rig.spoilerGroup, 0.045, 0.24, 0.54, side * 1.17, 1.34, 2.24, accentMat);
+    }
+  } else if (cfg.addon === 'addon2') {
+    addBox(rig.spoilerGroup, 1.96, 0.18, 0.28, 0, 0.99, 2.28, rig.bodyMat, -0.42, 0, 0);
+    addBox(rig.spoilerGroup, 1.98, 0.04, 0.08, 0, 1.08, 2.36, accentMat);
+  }
+
+  // Racing Stripes / Chevron Decals
+  if (cfg.decal === 'stripes') {
+    for (const sx of [-0.18, 0.18]) {
+      addBox(rig.decalGroup, 0.13, 0.02, 1.08, sx, 0.83, -1.52, accentMat, 0.22, 0, 0);
+      addBox(rig.decalGroup, 0.13, 0.02, 1.24, sx, 1.255, 0.08, accentMat);
+    }
+  } else if (cfg.decal === 'chevron') {
+    addBox(rig.decalGroup, 0.92, 0.022, 0.14, -0.34, 0.82, -1.56, accentMat, 0.22, 0.42, 0);
+    addBox(rig.decalGroup, 0.92, 0.022, 0.14, 0.34, 0.82, -1.56, accentMat, 0.22, -0.42, 0);
+  }
+}
+
 export function applyBodyKitToModel(unit: PlayerUnitType, parts: ModelParts, cfg: BodyKitConfig) {
+  // Fast tailored path for the sculpted AAA mid-engine sports car!
+  const carRig = parts.root.userData?.sportsCarRig as SportsCarRig | undefined;
+  if (unit === 'sportscar' && carRig) {
+    applySportsCarCustomization(carRig, cfg);
+    return;
+  }
+
   removeOldBodyKit(parts.root);
 
   const paintHex = getPaintHex(cfg);
