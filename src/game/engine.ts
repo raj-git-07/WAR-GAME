@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   BattlefieldId,
   ChallengeItem,
@@ -21,8 +22,18 @@ import {
   WeatherMode,
 } from '../types';
 import { evaluateBotAi } from './ai';
+import {
+  ALL_CUSTOM_UNITS,
+  applyBodyKitToModel,
+  BodyKitConfig,
+  BodyKitMap,
+  createAllDefaultKits,
+  loadBodyKits,
+  saveBodyKits,
+} from './bodykit';
 import { SoundEngine } from './audio';
 import { EffectsManager } from './effects';
+import { PostFxPipeline } from './postfx';
 import { getGameViewport, toGameDelta } from './viewport';
 import { CAMPAIGN_LEVELS, CampaignLevel } from './levels';
 import { getWeaponBySlot, RARITY_COLORS, WEAPON_CATALOG } from './weapons';
@@ -238,6 +249,8 @@ export class GameEngine {
   private textures: ProceduralTextures;
   private world: BattlefieldWorld;
   private effects: EffectsManager;
+  private postFx: PostFxPipeline;
+  private envRT: THREE.WebGLRenderTarget;
   public audio: SoundEngine;
   public mp: MultiplayerClient;
 
@@ -255,6 +268,7 @@ export class GameEngine {
   // Player state
   private playerUnitType: PlayerUnitType = 'tank';
   private playerParts: ModelParts | null = null;
+  private bodyKits: BodyKitMap = loadBodyKits();
   private pX = 0;
   private pY = 3;
   private pZ = 104;
@@ -432,10 +446,21 @@ export class GameEngine {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, vp.w / vp.h, 0.4, 1280);
 
+    // PBR Image-Based Lighting (IBL) via PMREMGenerator + RoomEnvironment for metallic/gloss/chrome reflections
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    this.scene.environment = this.envRT.texture;
+    this.scene.environmentIntensity = 0.72;
+    pmrem.dispose();
+
     this.textures = createProceduralTextures();
     this.audio = new SoundEngine();
     this.effects = new EffectsManager(this.scene, this.textures);
     this.world = createBattlefieldWorld(this.scene, this.textures, this.mapId, this.envTime);
+
+    // Post-Processing Pipeline (UnrealBloomPass + Custom Tactical Grade + Vignette + Chromatic Pulse)
+    this.postFx = new PostFxPipeline(this.renderer, this.scene, this.camera, vp.w, vp.h);
+    this.syncVisualMood();
 
     this.mp = new MultiplayerClient({
       onRoomUpdate: (code, _host, players, mapId, envTime) => {
@@ -485,6 +510,65 @@ export class GameEngine {
   getMode() { return this.mode; }
   getCurrentLevel() { return this.currentLevelNum; }
   getUnlockedLevel() { return this.unlockedLevel; }
+  getTextures(): ProceduralTextures { return this.textures; }
+  getPlayerUnitType(): PlayerUnitType { return this.playerUnitType; }
+  getBodyKits(): BodyKitMap { return this.bodyKits; }
+
+  setBodyKit(unit: PlayerUnitType, cfg: BodyKitConfig) {
+    this.bodyKits[unit] = { ...cfg };
+    saveBodyKits(this.bodyKits);
+    this.refreshBodyKitsInWorld(unit);
+  }
+
+  applyStyleToAllUnits(cfg: BodyKitConfig) {
+    for (const u of ALL_CUSTOM_UNITS) {
+      this.bodyKits[u] = {
+        ...this.bodyKits[u],
+        paint: cfg.paint,
+        customColor: cfg.customColor,
+        accentColor: cfg.accentColor,
+        finish: cfg.finish,
+        underglow: cfg.underglow,
+        decal: cfg.decal,
+        rims: cfg.rims,
+      };
+    }
+    saveBodyKits(this.bodyKits);
+    this.refreshBodyKitsInWorld();
+  }
+
+  resetBodyKits() {
+    this.bodyKits = createAllDefaultKits();
+    saveBodyKits(this.bodyKits);
+    this.refreshBodyKitsInWorld();
+  }
+
+  private refreshBodyKitsInWorld(onlyUnit?: PlayerUnitType) {
+    if (this.playerParts && (!onlyUnit || this.playerUnitType === onlyUnit)) {
+      const oldRoot = this.playerParts.root;
+      const pos = oldRoot.position.clone();
+      const quat = oldRoot.quaternion.clone();
+      const vis = oldRoot.visible;
+      this.scene.remove(oldRoot);
+      this.playerParts = this.createPartsForUnit(this.playerUnitType, this.playerTeam);
+      this.playerParts.root.position.copy(pos);
+      this.playerParts.root.quaternion.copy(quat);
+      this.playerParts.root.visible = vis;
+      this.scene.add(this.playerParts.root);
+      this.updateNightHeadlights();
+    }
+    for (const v of this.parkedVehicles) {
+      if (!onlyUnit || v.unitType === onlyUnit) {
+        const pos = v.parts.root.position.clone();
+        const rot = v.parts.root.rotation.clone();
+        this.scene.remove(v.parts.root);
+        v.parts = this.createPartsForUnit(v.unitType, this.playerTeam);
+        v.parts.root.position.copy(pos);
+        v.parts.root.rotation.copy(rot);
+        this.scene.add(v.parts.root);
+      }
+    }
+  }
 
   toggleAutoShoot(): boolean { this.autoShoot = !this.autoShoot; return this.autoShoot; }
   toggleFpsView(): boolean { this.fpsView = !this.fpsView; return this.fpsView; }
@@ -552,14 +636,24 @@ export class GameEngine {
     this.lookTouchId = null;
   }
 
+  private syncVisualMood() {
+    const isNight = this.envTime === 'night';
+    const isDesert = this.mapId === 'desert';
+    this.scene.environmentIntensity = isNight ? 0.36 : 0.76;
+    this.postFx.setMood(isNight, isDesert);
+    this.effects.gpuParticles.setAmbientTheme(isNight, isDesert);
+  }
+
   cycleGraphicsPreset(): GraphicsPreset {
     const order: GraphicsPreset[] = ['low', 'medium', 'high', 'ultra'];
     this.graphics = order[(order.indexOf(this.graphics) + 1) % order.length];
     const dpr = this.graphics === 'low' ? 0.75 : this.graphics === 'medium' ? 1.0 : this.graphics === 'high' ? 1.25 : Math.min(window.devicePixelRatio || 1, 1.8);
     this.renderer.setPixelRatio(dpr);
     this.renderer.shadowMap.enabled = this.graphics !== 'low';
+    this.postFx.enabled = this.graphics !== 'low';
     const vp = getGameViewport();
     this.renderer.setSize(vp.w, vp.h);
+    this.postFx.setSize(vp.w, vp.h);
     return this.graphics;
   }
 
@@ -730,11 +824,13 @@ export class GameEngine {
   private rebuildWorld() {
     this.world.dispose(this.scene);
     this.world = createBattlefieldWorld(this.scene, this.textures, this.mapId, this.envTime);
+    this.syncVisualMood();
   }
 
   toggleEnvTime(): EnvTime {
     this.envTime = this.envTime === 'day' ? 'night' : 'day';
     this.world.setEnvTime(this.envTime, this.scene);
+    this.syncVisualMood();
     this.updateNightHeadlights();
     this.audio.playClick();
     return this.envTime;
@@ -1071,14 +1167,19 @@ export class GameEngine {
   }
 
   private createPartsForUnit(unit: PlayerUnitType, faction: Faction): ModelParts {
-    if (unit === 'tank') return createTankModel(faction, this.textures);
-    if (unit === 'helicopter') return createAttackHeliModel(faction, this.textures);
-    if (unit === 'apc') return createApcModel(faction, this.textures);
-    if (unit === 'truck') return createTruckModel(faction, this.textures);
-    if (unit === 'bike') return createDirtBikeModel(faction);
-    if (unit === 'sportscar') return createSportsCarModel(faction);
-    if (unit === 'boat') return createSpeedboatModel(faction);
-    return createSoldierModel(faction);
+    let parts: ModelParts;
+    if (unit === 'tank') parts = createTankModel(faction, this.textures);
+    else if (unit === 'helicopter') parts = createAttackHeliModel(faction, this.textures);
+    else if (unit === 'apc') parts = createApcModel(faction, this.textures);
+    else if (unit === 'truck') parts = createTruckModel(faction, this.textures);
+    else if (unit === 'bike') parts = createDirtBikeModel(faction);
+    else if (unit === 'sportscar') parts = createSportsCarModel(faction);
+    else if (unit === 'boat') parts = createSpeedboatModel(faction);
+    else parts = createSoldierModel(faction);
+    if (faction === this.playerTeam) {
+      applyBodyKitToModel(unit, parts, this.bodyKits[unit]);
+    }
+    return parts;
   }
 
   private getMaxHpForUnit(u: PlayerUnitType): number {
@@ -1546,6 +1647,9 @@ export class GameEngine {
     this.canvas.removeEventListener('touchmove', this.onTouchMove);
     this.canvas.removeEventListener('touchend', this.onTouchEnd);
     this.canvas.removeEventListener('touchcancel', this.onTouchEnd);
+    this.effects.gpuParticles.dispose();
+    this.postFx.dispose();
+    this.envRT.dispose();
     this.renderer.dispose();
   }
 
@@ -1554,6 +1658,7 @@ export class GameEngine {
     this.camera.aspect = vp.w / vp.h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(vp.w, vp.h);
+    this.postFx.setSize(vp.w, vp.h);
   };
   private onPointerLockChange = () => { this.pointerLocked = document.pointerLockElement === this.canvas; };
   private onContextMenu = (e: MouseEvent) => { if (this.state === 'playing') e.preventDefault(); };
@@ -1731,8 +1836,8 @@ export class GameEngine {
     if (this.state === 'menu') {
       this.updateShowcase(dt);
       this.updateCivilians(dt);
-      this.effects.update(dt);
-      this.renderer.render(this.scene, this.camera);
+      this.effects.update(dt, this.camera.position);
+      this.postFx.render(this.elapsed, 0, false);
       return;
     }
 
@@ -1749,7 +1854,7 @@ export class GameEngine {
       this.updateProjectiles(dt);
       this.updatePickups(dt);
       this.updateDirector(dt);
-      this.effects.update(dt);
+      this.effects.update(dt, this.camera.position);
 
       this.hitmarkerAlpha = Math.max(0, this.hitmarkerAlpha - dt * 3.8);
       this.damageFlash = Math.max(0, this.damageFlash - dt * 2.4);
@@ -1777,7 +1882,7 @@ export class GameEngine {
     }
 
     this.updateCamera(dt);
-    this.renderer.render(this.scene, this.camera);
+    this.postFx.render(this.elapsed, this.damageFlash, this.pBoosting);
   };
 
   private updateShowcase(dt: number) {

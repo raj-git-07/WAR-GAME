@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GpuParticleSystem } from './particles';
 import { ProceduralTextures } from './textures';
 
 interface Particle {
@@ -59,8 +60,12 @@ export class EffectsManager {
   private scorches: THREE.Mesh[] = [];
   private bloodDecals: THREE.Mesh[] = [];
   private matCache = new Map<string, THREE.SpriteMaterial>();
+  public gpuParticles: GpuParticleSystem;
+  private elapsed = 0;
 
-  constructor(private scene: THREE.Scene, private textures: ProceduralTextures) {}
+  constructor(private scene: THREE.Scene, private textures: ProceduralTextures) {
+    this.gpuParticles = new GpuParticleSystem(scene);
+  }
 
   private getSpriteMat(map: THREE.Texture, color: number, additive: boolean): THREE.SpriteMaterial {
     const key = `${map.uuid}_${color}_${additive ? 1 : 0}`;
@@ -93,6 +98,7 @@ export class EffectsManager {
     this.flashes = [];
     this.scorches = [];
     this.bloodDecals = [];
+    this.gpuParticles.clear();
   }
 
   private spawnSprite(
@@ -174,6 +180,7 @@ export class EffectsManager {
 
   // Bright sparks for metallic armored vehicle hits
   spawnSparks(x: number, y: number, z: number, count = 6) {
+    this.gpuParticles.emitSparks(x, y, z, count * 2, 0xffd166);
     for (let i = 0; i < count; i++) {
       this.spawnSprite(
         this.textures.softGlow,
@@ -194,6 +201,7 @@ export class EffectsManager {
   }
 
   spawnMuzzleFlash(pos: THREE.Vector3, dir: THREE.Vector3, scale = 2.0) {
+    this.gpuParticles.emitMuzzleBurst(pos, dir, scale * 0.65);
     this.spawnSprite(
       this.textures.softGlow,
       0xffd27a,
@@ -268,6 +276,7 @@ export class EffectsManager {
 
   spawnExplosion(x: number, y: number, z: number, big = false, leaveScorch = true) {
     const scale = big ? 1.55 : 1.0;
+    this.gpuParticles.emitExplosionEmbers(x, y, z, big);
 
     if (this.flashes.length < 2) {
       const pl = new THREE.PointLight(0xff9933, big ? 16 : 10, big ? 56 : 32);
@@ -390,7 +399,11 @@ export class EffectsManager {
     this.plumes.push({ x, y, z, life: duration, timer: Math.random() * 0.3, color: 0xdc2626, fire: false });
   }
 
-  update(dt: number) {
+  update(dt: number, camPos?: THREE.Vector3) {
+    this.elapsed += dt;
+    if (camPos) {
+      this.gpuParticles.update(dt, this.elapsed, camPos);
+    }
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.life -= dt;

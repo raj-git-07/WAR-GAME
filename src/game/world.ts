@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import { BattlefieldId, EnvTime } from '../types';
+import {
+  createJerseyBarrierGeometry,
+  createProceduralBoulderGeometry,
+  createProceduralCommStation,
+} from './procedural';
 import { ProceduralTextures } from './textures';
 
 export const WORLD_SIZE = 1100;
@@ -439,23 +444,29 @@ export function createBattlefieldWorld(
     new THREE.MeshStandardMaterial({
       vertexColors: true,
       map: textures.terrainNoise,
-      roughness: 0.96,
-      metalness: 0.02,
+      normalMap: textures.terrainNormal,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: textures.terrainRoughness,
+      roughness: 0.94,
+      metalness: 0.04,
     })
   );
   terrainMesh.receiveShadow = true;
   group.add(terrainMesh);
 
-  // --- Water Surface (animated shimmering river!) ---
+  // --- Water Surface (animated shimmering PBR river!) ---
   const waterMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(WORLD_SIZE * 0.96, 86, 40, 10).rotateX(-Math.PI / 2),
     new THREE.MeshStandardMaterial({
       color: 0x3b8fb8,
       map: textures.waterRipple,
-      roughness: 0.14,
-      metalness: 0.68,
+      normalMap: textures.waterNormal,
+      normalScale: new THREE.Vector2(0.65, 0.65),
+      roughness: 0.12,
+      metalness: 0.78,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.9,
+      envMapIntensity: 1.4,
     })
   );
   waterMesh.position.y = WATER_LEVEL;
@@ -514,27 +525,46 @@ export function createBattlefieldWorld(
   );
   group.add(motes);
 
-  // --- Shared Building Materials ---
-  const concreteMat = new THREE.MeshStandardMaterial({ map: textures.concrete, roughness: 0.88, metalness: 0.08 });
-  const steelMat = new THREE.MeshStandardMaterial({ color: 0x3f474e, roughness: 0.5, metalness: 0.68 });
+  // --- Shared PBR Building Materials (Normal + Roughness + Metalness) ---
+  const concreteMat = new THREE.MeshStandardMaterial({
+    map: textures.concrete,
+    normalMap: textures.concreteNormal,
+    normalScale: new THREE.Vector2(0.9, 0.9),
+    roughnessMap: textures.concreteRoughness,
+    roughness: 0.88,
+    metalness: 0.1,
+  });
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.36, metalness: 0.82, envMapIntensity: 1.3 });
   const sandbagMat = new THREE.MeshStandardMaterial({ color: 0xa4926e, roughness: 0.96, metalness: 0.02 });
-  const hangarMat = new THREE.MeshStandardMaterial({ map: textures.metalPanel, roughness: 0.58, metalness: 0.45 });
+  const hangarMat = new THREE.MeshStandardMaterial({
+    map: textures.metalPanel,
+    normalMap: textures.metalNormal,
+    normalScale: new THREE.Vector2(1.1, 1.1),
+    roughnessMap: textures.metalRoughness,
+    roughness: 0.45,
+    metalness: 0.68,
+    envMapIntensity: 1.2,
+  });
   const sidewalkMat = new THREE.MeshStandardMaterial({ map: textures.sidewalk, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -1 });
   const crosswalkMat = new THREE.MeshStandardMaterial({ map: textures.crosswalk, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2 });
   const roadMat = new THREE.MeshStandardMaterial({
     map: textures.road,
-    roughness: 0.86,
-    metalness: 0.08,
+    normalMap: textures.roadNormal,
+    normalScale: new THREE.Vector2(0.8, 0.8),
+    roughnessMap: textures.roadRoughness,
+    roughness: 0.78,
+    metalness: 0.16,
     polygonOffset: true,
     polygonOffsetFactor: -1,
   });
   const facadeMat = new THREE.MeshStandardMaterial({
     map: textures.buildingFacade,
-    roughness: 0.52,
-    metalness: 0.25,
+    normalMap: textures.concreteNormal,
+    roughness: 0.44,
+    metalness: 0.38,
     emissive: new THREE.Color(0xffb85c),
     emissiveMap: textures.buildingFacade,
-    emissiveIntensity: 0.08,
+    emissiveIntensity: 0.14,
   });
   nightEmissives.push(facadeMat);
 
@@ -1765,18 +1795,98 @@ export function createBattlefieldWorld(
     rockTransforms.push({ x, y, z, sx: 0.9 + Math.random() * 1.9, sy: 0.65 + Math.random() * 1.2, sz: 0.9 + Math.random() * 1.8, rot: Math.random() * Math.PI * 2 });
   }
   if (rockTransforms.length > 0) {
-    const rockInst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(2.1, 1), rockMat, rockTransforms.length);
+    // Organically noise-displaced procedural boulder mesh with PBR normal map & per-instance tinting!
+    rockMat.normalMap = textures.rockNormal;
+    rockMat.normalScale = new THREE.Vector2(1.15, 1.15);
+    const rockInst = new THREE.InstancedMesh(createProceduralBoulderGeometry(2.1, 2), rockMat, rockTransforms.length);
     rockInst.castShadow = true;
     rockInst.receiveShadow = true;
+    const tint = new THREE.Color();
     rockTransforms.forEach((rt, i) => {
-      dummy.position.set(rt.x, rt.y + rt.sy * 0.45, rt.z);
+      dummy.position.set(rt.x, rt.y + rt.sy * 0.42, rt.z);
       dummy.rotation.set(0.2 * rt.rot, rt.rot, 0.1 * rt.rot);
       dummy.scale.set(rt.sx, rt.sy, rt.sz);
       dummy.updateMatrix();
       rockInst.setMatrixAt(i, dummy.matrix);
+      const shade = 0.78 + ((i * 37) % 100) / 250;
+      tint.setRGB(shade, shade * (mapId === 'desert' ? 0.92 : 0.98), shade * (mapId === 'desert' ? 0.8 : 0.94));
+      rockInst.setColorAt(i, tint);
     });
+    if (rockInst.instanceColor) rockInst.instanceColor.needsUpdate = true;
     group.add(rockInst);
   }
+
+  // --- Instanced Procedural Jersey Highway Barriers (beveled extrusions in 1 draw call!) ---
+  const barrierPositions: { x: number; z: number; ry: number }[] = [];
+  for (let z = -140; z <= 140; z += 14) {
+    if (Math.abs(z) < 30 || Math.abs(z - railwayZ) < 10) continue; // leave bridge & rail crossing clear
+    if (mapId === 'urban' && Math.abs(Math.abs(z) - 92) < 14) continue;
+    barrierPositions.push({ x: -10.8, z, ry: 0 });
+    barrierPositions.push({ x: 10.8, z, ry: 0 });
+  }
+  if (barrierPositions.length > 0) {
+    const barrierInst = new THREE.InstancedMesh(
+      createJerseyBarrierGeometry(4.4),
+      concreteMat,
+      barrierPositions.length
+    );
+    barrierInst.castShadow = true;
+    barrierInst.receiveShadow = true;
+    barrierPositions.forEach((bp, i) => {
+      dummy.position.set(bp.x, getHeight(bp.x, bp.z), bp.z);
+      dummy.rotation.set(0, bp.ry, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      barrierInst.setMatrixAt(i, dummy.matrix);
+    });
+    group.add(barrierInst);
+  }
+
+  // --- Instanced Emissive Highway Cat's-Eye Reflectors (glow cleanly with UnrealBloomPass!) ---
+  const markerMat = new THREE.MeshStandardMaterial({
+    color: 0xffd166,
+    emissive: new THREE.Color(0xffb703),
+    emissiveIntensity: 1.8,
+    roughness: 0.25,
+    metalness: 0.2,
+  });
+  nightEmissives.push(markerMat);
+  const markerPositions: { x: number; z: number }[] = [];
+  for (let z = -155; z <= 155; z += 12) {
+    if (Math.abs(z - railwayZ) < 6) continue;
+    markerPositions.push({ x: -8.2, z });
+    markerPositions.push({ x: 8.2, z });
+  }
+  const markerInst = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.28, 0.12, 0.52),
+    markerMat,
+    markerPositions.length
+  );
+  markerPositions.forEach((mp, i) => {
+    dummy.position.set(mp.x, getHeight(mp.x, mp.z) + 0.08, mp.z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.setScalar(1);
+    dummy.updateMatrix();
+    markerInst.setMatrixAt(i, dummy.matrix);
+  });
+  group.add(markerInst);
+
+  // --- Procedural Satellite Comm Stations (Lathed Dish + Silo + Bunker Arch + Emissive Rings) ---
+  const allyComm = createProceduralCommStation(textures, true);
+  allyComm.group.position.set(-42, getHeight(-42, 126), 126);
+  allyComm.group.rotation.y = 0.35;
+  group.add(allyComm.group);
+  radarDishes.push(allyComm.dishPivot);
+  nightEmissives.push(allyComm.beaconMat);
+  colliders.push({ x: -42, z: 126, halfW: 5.5, halfD: 4.5, height: 6.5, baseY: getHeight(-42, 126) });
+
+  const enemyComm = createProceduralCommStation(textures, false);
+  enemyComm.group.position.set(42, getHeight(42, -130), -130);
+  enemyComm.group.rotation.y = Math.PI - 0.35;
+  group.add(enemyComm.group);
+  radarDishes.push(enemyComm.dishPivot);
+  nightEmissives.push(enemyComm.beaconMat);
+  colliders.push({ x: 42, z: -130, halfW: 5.5, halfD: 4.5, height: 6.5, baseY: getHeight(42, -130) });
 
   // --- Painted Alpha-Cutout Wild Tall Grass Meadow Tufts (ZERO flat green cones!) ---
   const grassCount = mapId === 'urban' ? 120 : mapId === 'desert' ? 220 : 460;
@@ -1900,7 +2010,7 @@ export function createBattlefieldWorld(
     }
     ambientLight.intensity = isNight ? 0.18 : 0.28;
     nightLights.forEach((l) => (l.intensity = isNight ? 3.4 : 0));
-    nightEmissives.forEach((m) => (m.emissiveIntensity = isNight ? (m === facadeMat ? 0.9 : 2.5) : m === facadeMat ? 0.08 : 0.25));
+    nightEmissives.forEach((m) => (m.emissiveIntensity = isNight ? (m === facadeMat ? 1.35 : 3.0) : m === facadeMat ? 0.14 : 0.85));
     lampBulbs.forEach((b) => b.color.setHex(isNight ? 0xffe4a8 : 0xd0d4d8));
     spotlights.forEach((sp) => (sp.children[1].visible = isNight));
   };
@@ -1933,6 +2043,8 @@ export function createBattlefieldWorld(
     // Animate shimmering river water ripples & sunlit drifting dust motes!
     textures.waterRipple.offset.x = (elapsed * 0.035) % 1;
     textures.waterRipple.offset.y = Math.sin(elapsed * 0.25) * 0.05;
+    textures.waterNormal.offset.x = (-elapsed * 0.028) % 1;
+    textures.waterNormal.offset.y = (elapsed * 0.015) % 1;
     motes.position.x = Math.sin(elapsed * 0.14) * 14;
     motes.position.y = Math.cos(elapsed * 0.22) * 2.2;
     flagMeshes.forEach((fm, i) => (fm.rotation.y = Math.sin(elapsed * 2.8 + i) * 0.14));

@@ -156,6 +156,10 @@
                 <span id="landscape-icon">⛶</span>
                 <span id="landscape-label">FULL</span>
               </button>
+              <button id="btn-hud-garage" class="hud-icon-btn kit-glow" title="Custom Body Kit Garage">
+                <span>🎨</span>
+                <span>KIT</span>
+              </button>
               <button id="btn-hud-guide" class="hud-icon-btn guide-glow" title="How to Play &amp; Rules (F1)">
                 <span>?</span>
                 <span>GUIDE</span>
@@ -432,6 +436,9 @@
               <button id="btn-open-mp" class="btn-mp">
                 <span>MULTIPLAYER</span>
               </button>
+              <button id="btn-open-garage" class="btn-garage">
+                <span>🎨 BODY KIT</span>
+              </button>
               <button id="btn-open-guide" class="btn-guide">
                 <span>? HOW TO PLAY</span>
               </button>
@@ -589,6 +596,36 @@
         </div>
       </div>
 
+      <!-- Custom Body Kit 3D Garage Modal -->
+      <div id="garage-overlay" class="overlay hidden" role="dialog" aria-label="Custom Body Kit Garage">
+        <div class="garage-shell">
+          <div class="garage-head">
+            <div>
+              <div class="garage-kicker">CUSTOMIZATION GARAGE · ALL 8 UNITS</div>
+              <h2 id="garage-unit-title" class="garage-title">⛨ TANK CUSTOM BODY KIT</h2>
+            </div>
+            <button id="btn-garage-close" class="hud-icon-btn" type="button">✕ CLOSE</button>
+          </div>
+
+          <div id="garage-tabs" class="garage-tabs"></div>
+
+          <div class="garage-body">
+            <div class="garage-stage-wrap">
+              <canvas id="garage-canvas"></canvas>
+              <div class="garage-hint">DRAG TO ROTATE 360°</div>
+            </div>
+            <div id="garage-controls" class="garage-controls"></div>
+          </div>
+
+          <div class="garage-footer">
+            <button id="btn-garage-apply-all" class="btn-secondary g-foot-btn" type="button">APPLY STYLE TO ALL</button>
+            <button id="btn-garage-random" class="btn-secondary g-foot-btn" type="button">RANDOM</button>
+            <button id="btn-garage-reset" class="btn-secondary g-foot-btn" type="button">RESET</button>
+            <button id="btn-garage-save" class="btn-deploy compact g-save-btn" type="button">SAVE &amp; EQUIP</button>
+          </div>
+        </div>
+      </div>
+
       <!-- Pause Overlay -->
       <div id="pause-overlay" class="overlay hidden">
         <div class="modal-card">
@@ -605,6 +642,7 @@
           </div>
           <div class="modal-buttons">
             <button id="btn-resume" class="btn-deploy compact">RESUME MISSION</button>
+            <button id="btn-pause-garage" class="btn-secondary">🎨 CUSTOMIZE BODY KIT</button>
             <button id="btn-restart" class="btn-secondary">RESTART MODE</button>
             <button id="btn-menu" class="btn-secondary">MAIN MENU</button>
           </div>

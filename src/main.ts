@@ -1,5 +1,6 @@
 import './styles.css';
 import { GameEngine } from './game/engine';
+import { GarageUI } from './game/garage';
 import { CAMPAIGN_LEVELS } from './game/levels';
 import { GameUI } from './game/ui';
 
@@ -119,3 +120,38 @@ ui = new GameUI(
   engine.getEnvTime()
 );
 ui.setUnlockedLevel(engine.getUnlockedLevel());
+
+// Custom Body Kit 3D Garage (works from Main Menu, Pause Menu, AND in-game HUD!)
+let wasPlayingBeforeGarage = false;
+const garage = new GarageUI({
+  getTextures: () => engine.getTextures(),
+  getBodyKits: () => engine.getBodyKits(),
+  getCurrentUnit: () => engine.getPlayerUnitType(),
+  onUpdateKit: (unit, cfg) => engine.setBodyKit(unit, cfg),
+  onApplyAll: (cfg) => engine.applyStyleToAllUnits(cfg),
+  onResetAll: () => engine.resetBodyKits(),
+  onOpenChange: (open) => {
+    if (!open && wasPlayingBeforeGarage) {
+      wasPlayingBeforeGarage = false;
+      engine.resume();
+    }
+  },
+});
+
+const openGarage = (fromGameplay: boolean) => {
+  if (fromGameplay) {
+    wasPlayingBeforeGarage = true;
+    engine.pause();
+  }
+  garage.open(fromGameplay ? engine.getPlayerUnitType() : ui.getSelectedMode() === 'helicopter' ? 'helicopter' : ui.getSelectedMode() === 'soldier' ? 'soldier' : 'tank');
+};
+
+document.getElementById('btn-open-garage')?.addEventListener('click', () => openGarage(false));
+document.getElementById('btn-pause-garage')?.addEventListener('click', () => {
+  wasPlayingBeforeGarage = false;
+  garage.open(engine.getPlayerUnitType());
+});
+document.getElementById('btn-hud-garage')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  openGarage(true);
+});

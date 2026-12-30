@@ -18,6 +18,84 @@ function makeTex(canvas: HTMLCanvasElement, repeatX = 1, repeatY = 1, srgb = tru
   return tex;
 }
 
+/**
+ * Generates a tangent-space PBR Normal Map from any height/albedo canvas using a Sobel filter.
+ */
+function buildNormalMap(src: HTMLCanvasElement, strength = 2.2, repeatX = 1, repeatY = 1): THREE.CanvasTexture {
+  const size = Math.min(256, src.width);
+  const tmp = document.createElement('canvas');
+  tmp.width = size;
+  tmp.height = size;
+  const tctx = tmp.getContext('2d')!;
+  tctx.drawImage(src, 0, 0, size, size);
+  const data = tctx.getImageData(0, 0, size, size).data;
+
+  const hAt = (x: number, y: number): number => {
+    const wx = ((x % size) + size) % size;
+    const wy = ((y % size) + size) % size;
+    const i = (wy * size + wx) * 4;
+    return (data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114) / 255;
+  };
+
+  const out = document.createElement('canvas');
+  out.width = size;
+  out.height = size;
+  const octx = out.getContext('2d')!;
+  const img = octx.createImageData(size, size);
+  const d = img.data;
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const tl = hAt(x - 1, y - 1), t = hAt(x, y - 1), tr = hAt(x + 1, y - 1);
+      const l = hAt(x - 1, y), r = hAt(x + 1, y);
+      const bl = hAt(x - 1, y + 1), b = hAt(x, y + 1), br = hAt(x + 1, y + 1);
+      const gx = (tr + 2 * r + br) - (tl + 2 * l + bl);
+      const gy = (bl + 2 * b + br) - (tl + 2 * t + tr);
+      let nx = -gx * strength;
+      let ny = -gy * strength;
+      let nz = 1.0;
+      const len = Math.hypot(nx, ny, nz) || 1;
+      nx /= len; ny /= len; nz /= len;
+      const idx = (y * size + x) * 4;
+      d[idx] = Math.round((nx * 0.5 + 0.5) * 255);
+      d[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      d[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      d[idx + 3] = 255;
+    }
+  }
+  octx.putImageData(img, 0, 0);
+  return makeTex(out, repeatX, repeatY, false);
+}
+
+/**
+ * Generates a linear PBR Roughness Map from an albedo canvas.
+ */
+function buildRoughnessMap(
+  src: HTMLCanvasElement,
+  minRough: number,
+  maxRough: number,
+  invert: boolean,
+  repeatX = 1,
+  repeatY = 1
+): THREE.CanvasTexture {
+  const size = Math.min(256, src.width);
+  const out = document.createElement('canvas');
+  out.width = size;
+  out.height = size;
+  const ctx = out.getContext('2d')!;
+  ctx.drawImage(src, 0, 0, size, size);
+  const img = ctx.getImageData(0, 0, size, size);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    let l = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) / 255;
+    if (invert) l = 1 - l;
+    const v = Math.round((minRough + l * (maxRough - minRough)) * 255);
+    d[i] = v; d[i + 1] = v; d[i + 2] = v; d[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return makeTex(out, repeatX, repeatY, false);
+}
+
 function mulberry32(seed: number) {
   let a = seed >>> 0;
   return () => {
@@ -57,6 +135,18 @@ export interface ProceduralTextures {
   villageWall: THREE.CanvasTexture;
   awningStripe: THREE.CanvasTexture;
   shopSigns: THREE.CanvasTexture[];
+  // PBR Normal & Roughness maps (Sobel-generated)
+  concreteNormal: THREE.CanvasTexture;
+  concreteRoughness: THREE.CanvasTexture;
+  roadNormal: THREE.CanvasTexture;
+  roadRoughness: THREE.CanvasTexture;
+  metalNormal: THREE.CanvasTexture;
+  metalRoughness: THREE.CanvasTexture;
+  terrainNormal: THREE.CanvasTexture;
+  terrainRoughness: THREE.CanvasTexture;
+  rockNormal: THREE.CanvasTexture;
+  waterNormal: THREE.CanvasTexture;
+  camoNormal: THREE.CanvasTexture;
 }
 
 export function createProceduralTextures(): ProceduralTextures {
@@ -642,5 +732,17 @@ export function createProceduralTextures(): ProceduralTextures {
     villageWall: makeTex(vw, 1, 1),
     awningStripe: makeTex(aw, 2, 1),
     shopSigns,
+    // Generated PBR Normal & Roughness channels
+    concreteNormal: buildNormalMap(cc, 2.4, 2, 2),
+    concreteRoughness: buildRoughnessMap(cc, 0.72, 0.96, true, 2, 2),
+    roadNormal: buildNormalMap(rc, 2.6, 1, 10),
+    roadRoughness: buildRoughnessMap(rc, 0.52, 0.92, true, 1, 10),
+    metalNormal: buildNormalMap(mc, 3.2, 2, 2),
+    metalRoughness: buildRoughnessMap(mc, 0.28, 0.65, true, 2, 2),
+    terrainNormal: buildNormalMap(tc, 1.8, 46, 46),
+    terrainRoughness: buildRoughnessMap(tc, 0.78, 0.98, true, 46, 46),
+    rockNormal: buildNormalMap(rk, 3.0, 2, 2),
+    waterNormal: buildNormalMap(wr, 2.0, 22, 5),
+    camoNormal: buildNormalMap(ac, 1.5, 1, 1),
   };
 }
